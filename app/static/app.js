@@ -48,7 +48,7 @@ const SECTION_LABEL = {
   ranking: "Ranking",
   site: "Site",
   weights: "Weights",
-  methods: "Methods",
+  // methods: "Methods",
   about: "About",
 };
 

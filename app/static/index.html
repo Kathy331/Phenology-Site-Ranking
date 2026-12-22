@@ -32,7 +32,7 @@
       <button type="button" data-section="ranking">Ranking</button>
       <button type="button" data-section="site">Site</button>
       <button type="button" data-section="weights">Weights</button>
-      <button type="button" data-section="methods">Methods</button>
+      <!-- <button type="button" data-section="methods">Methods</button> -->
       <button type="button" data-section="about">About</button>
     </nav>
 
@@ -213,6 +213,7 @@
         <button id="reset-weights" type="button" class="secondary">Reset weights</button>
       </section>
 
+      <!--
       <section id="panel-methods" hidden>
         <h2>How a golden site is chosen</h2>
         <p>The page asks PhenoCam for infrared cameras whose NDVI series includes the chosen year, then runs the two NOAA screens. A camera here is a PhenoCam region of interest.</p>
@@ -264,6 +265,7 @@
         <p>The distance label comes from the ROI mask, not from a measured range. The page uses the mask that covers 1 July of that year, or the last mask that overlaps the year. A mask that covers at least 40% of the frame and has four or fewer canopy pieces is marked too close. A mask that covers 8% or less is marked too far. Anything else is marked fine.</p>
         <p>After Measure photos, the rank uses NDVI CV, water, urban, blur compared within the same phase, and that distance label. A camera whose satellite green-up date is day 1 is listed as spin-up and left out of the rank. Spin-up uses the same NOAA green-up fit on that camera’s GVF series for the year. The series needs at least 10 points. If no GVF series exists, spin-up stays unchecked.</p>
       </section>
+      -->
 
       <section id="panel-about" hidden>
         <h2>What this page is</h2>
@@ -272,10 +274,6 @@
       </section>
     </main>
   </div>
-
-  <footer class="band footer">
-    <p>Planned scoring work beyond this page includes land cover, a view classifier, and phenology box plots. The sample scores in the ranking note are a layout sketch.</p>
-  </footer>
 
   <p id="notice" class="notice" hidden role="status" aria-live="polite"></p>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
