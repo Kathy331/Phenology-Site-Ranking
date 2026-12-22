@@ -124,7 +124,6 @@
           <label class="file-label">Import site files
             <input id="import-files" type="file" accept=".csv,text/csv" multiple>
           </label>
-          <button id="export-sites" type="button" class="secondary">Download this list</button>
           <button id="measure-photos" type="button" class="primary">Measure photos</button>
         </div>
         <p class="hint">If an imported site and year already have saved photo measurements, Ranking loads those results.</p>
@@ -138,9 +137,12 @@
         <p class="hint">Spin-up means the satellite green-up fit landed on day 1 (GVF SOS = 1). NOAA leaves those out of the ranking because the fit did not find a real start. The check uses that camera’s GVF series for the year.</p>
 
         <h2>Ranked sites</h2>
-        <div class="controls" role="group" aria-label="Which ranking sheet to show">
-          <button id="show-estimated" type="button" class="primary">Estimated</button>
-          <button id="show-review" type="button" class="secondary">Your review</button>
+        <div class="sheet-bar">
+          <div class="controls" role="group" aria-label="Which ranking sheet to show">
+            <button id="show-estimated" type="button" class="primary">Estimated</button>
+            <button id="show-review" type="button" class="secondary">Your review</button>
+          </div>
+          <button id="download-sheet" type="button" class="secondary">Download</button>
         </div>
         <div class="table-scroll">
           <table class="board">

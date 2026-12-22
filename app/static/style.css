@@ -400,6 +400,15 @@ input[type="range"]:disabled { opacity: 0.45; }
 #panel-methods h3 { margin-top: 28px; }
 #panel-methods p { margin: 0 0 12px; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
+.sheet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.sheet-bar .controls { margin: 0; }
 select {
   border: 1px solid var(--rule);
   background: var(--page);

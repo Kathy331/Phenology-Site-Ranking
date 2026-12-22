@@ -93,7 +93,7 @@ document.getElementById("show-passed").addEventListener("click", () => setGolden
 document.getElementById("show-estimated").addEventListener("click", () => setRankView("estimated"));
 document.getElementById("show-review").addEventListener("click", () => setRankView("review"));
 document.getElementById("import-files").addEventListener("change", importFiles);
-document.getElementById("export-sites").addEventListener("click", () => downloadSites(state.sites, "sites.csv"));
+document.getElementById("download-sheet").addEventListener("click", downloadRankSheet);
 document.getElementById("measure-photos").addEventListener("click", measurePhotos);
 document.getElementById("zoom-gallery").addEventListener("wheel", (event) => {
   const pane = paneFromEvent(event);
@@ -1069,6 +1069,44 @@ async function applyLayer() {
   state.overlay = L.tileLayer(url, { opacity: 0.75, maxZoom: 18 }).addTo(state.map);
   const windowText = payload.summer_window ? ` Summer window ${payload.summer_window[0]} to ${payload.summer_window[1]}.` : "";
   status.textContent = `Showing ${state.layer} for ${site.site} ${site.year}.${windowText}`;
+}
+
+function downloadRankSheet() {
+  const { ranked } = rankedRows();
+  const review = state.rankView === "review";
+  const header = [
+    "rank", "site", "year", "vegetation", "blur", "mask_pct", "spin_up",
+    "distance", "view_angle", "image_clarity", "camera_stability",
+    "surrounding_forest", "mask_stability",
+  ];
+  if (review) header.push("note");
+  const lines = [header.join(",")];
+  for (const row of ranked) {
+    const values = [
+      row.rank,
+      csvCell(row.site),
+      row.year,
+      csvCell(vegLabel(row.site)),
+      row.blur === null || row.blur === undefined ? "" : row.blur,
+      csvNumber(row.mask_fraction, 1, 100),
+      csvCell(spinLabel(row)),
+      csvCell(rankSheetValue(row, "distance")),
+      csvCell(rankSheetValue(row, "angle")),
+      csvCell(rankSheetValue(row, "clarity")),
+      csvCell(rankSheetValue(row, "stability")),
+      "--",
+      "--",
+    ];
+    if (review) values.push(csvCell(rankNote(row)));
+    lines.push(values.join(","));
+  }
+  const filename = review ? "your-review.csv" : "estimated-ranking.csv";
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 function downloadSites(sites, filename) {
