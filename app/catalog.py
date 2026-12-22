@@ -1,4 +1,4 @@
-"""Imported site files, the spin-up check, and midday photo measurements.
+"""Imported site files and midday photo measurements.
 
 The file the page imports and exports has seven columns and no golden flag:
 site, year, lat, lon, ndvi_cv, water_pct, urban_pct.
@@ -7,18 +7,12 @@ water_pct and urban_pct are percent, matching the table.
 
 from __future__ import annotations
 
-import csv
 import json
-import sys
 import threading
 from datetime import datetime, timezone
 
-import numpy as np
-import pandas as pd
-
-from app.gvf import cached_series
-from app.paths import GOLDEN_SAVED, MEASUREMENTS, NOAA_ROOT
-from app.phases import attach_scores, curve_path, mask_image_path, measure_masks, measure_site
+from app.paths import GOLDEN_SAVED, MEASUREMENTS
+from app.phases import attach_scores, curve_path, mask_image_path, measure_masks, measure_site, spin_flags
 
 MEASURE_KEYS = (
     "phases",
@@ -30,14 +24,11 @@ MEASURE_KEYS = (
     "image",
     "mask_count",
     "masks",
+    "ndvi_spin_up",
+    "gcc_spin_up",
 )
 
 COLUMNS = ("site", "year", "lat", "lon", "ndvi_cv", "water_pct", "urban_pct")
-SCORE_FILES = (
-    NOAA_ROOT / "anomaly_pipeline" / "output" / "Satellite_GVF_timeseries_2023" / "scores.csv",
-    NOAA_ROOT / "anomaly_pipeline" / "output" / "Satellite_GVF_timeseries_2024" / "scores.csv",
-)
-GVF_ROOT = NOAA_ROOT / "plotting_pipeline" / "input"
 
 _lock = threading.Lock()
 _photo = {
@@ -48,7 +39,6 @@ _photo = {
     "total": 0,
     "error": None,
 }
-_spin_cache: dict | None = None
 
 
 def load() -> dict:
@@ -58,107 +48,9 @@ def load() -> dict:
 
 
 def sites() -> list[dict]:
-    rows = []
-    index = spin_index()
-    for site in load().get("sites") or []:
-        rows.append(_with_spin(site, index))
+    rows = [dict(site) for site in load().get("sites") or []]
     attach_scores(rows)
     return rows
-
-
-def spin_index() -> dict[tuple[str, int], bool]:
-    """True when that camera-year has GVF SOS on day 1."""
-    global _spin_cache
-    if _spin_cache is not None:
-        return _spin_cache
-    found: dict[tuple[str, int], bool] = {}
-    for path in SCORE_FILES:
-        if not path.exists():
-            continue
-        with path.open(newline="") as handle:
-            for row in csv.DictReader(handle):
-                roi = (row.get("roi") or "").strip()
-                if not roi:
-                    continue
-                try:
-                    year = int(float(row.get("year") or ""))
-                    sos = float(row["gvf_sos"]) if row.get("gvf_sos") not in (None, "") else None
-                except (TypeError, ValueError):
-                    continue
-                if year == 2025:
-                    continue
-                found[(roi, year)] = sos == 1.0
-    _fill_spin_from_gvf(found)
-    _fill_spin_from_cache(found)
-    _spin_cache = found
-    return found
-
-
-def _fill_spin_from_gvf(found: dict[tuple[str, int], bool]) -> None:
-    """Score camera-years that have a GVF series but no anomaly-score row."""
-    if not GVF_ROOT.exists():
-        return
-    compute_phases = _compute_phases()
-    for path in GVF_ROOT.rglob("*GVF*timeseries*.txt"):
-        site = path.name.split(".ops_")[0]
-        year = _gvf_year(path)
-        if not site or year is None or year == 2025 or (site, year) in found:
-            continue
-        flag = _spin_from_series(path, year, compute_phases)
-        if flag is None:
-            continue
-        found[(site, year)] = flag
-
-
-def _fill_spin_from_cache(found: dict[tuple[str, int], bool]) -> None:
-    """Use a sampled official GVF series when the camera-year is still open."""
-    compute_phases = _compute_phases()
-    for site in load().get("sites") or []:
-        name = site.get("site") or site.get("name")
-        year = int(site["year"])
-        if not name:
-            continue
-        if year != 2025 and (name, year) in found:
-            continue
-        path = cached_series(name, year)
-        if path is None:
-            continue
-        flag = _spin_from_series(path, year, compute_phases)
-        if flag is None:
-            continue
-        found[(name, year)] = flag
-
-
-def _gvf_year(path) -> int | None:
-    for token in (path.parent.name, path.name):
-        for year in (2023, 2024, 2025):
-            if str(year) in token:
-                return year
-    return None
-
-
-def _spin_from_series(path, year: int, compute_phases) -> bool | None:
-    frame = pd.read_csv(path, header=None, names=["date", "gvf"], dtype={"date": str})
-    frame["date"] = pd.to_datetime(frame["date"], format="%Y%m%d", errors="coerce")
-    frame["gvf"] = pd.to_numeric(frame["gvf"], errors="coerce")
-    frame = frame.dropna(subset=["date", "gvf"])
-    year_gvf = frame.loc[frame["date"].dt.year == year]
-    if len(year_gvf) < 10:
-        return None
-    phases = compute_phases(year_gvf["date"].dt.day_of_year.to_numpy(), year_gvf["gvf"].to_numpy())
-    sos = phases.get("SOS") if isinstance(phases, dict) else None
-    if sos is None or (isinstance(sos, float) and np.isnan(sos)):
-        return False
-    return float(sos) == 1.0
-
-
-def _compute_phases():
-    root = str(NOAA_ROOT)
-    if root not in sys.path:
-        sys.path.insert(0, root)
-    from shared.PhenoloDates import compute_phases
-
-    return compute_phases
 
 
 def normalize(raw: dict, *, fractions: bool = False) -> dict:
@@ -193,7 +85,6 @@ def merge(incoming: list[dict], *, fractions: bool = False, replace: bool = Fals
     """Add rows to the saved list. The same site and year replaces the older row."""
     current = {} if replace else {site["id"]: site for site in load().get("sites") or []}
     previous_rows = {site["id"]: site for site in load().get("sites") or []}
-    index = spin_index()
     saved = measurement_index()
     loaded = 0
     for raw in incoming:
@@ -204,7 +95,7 @@ def merge(incoming: list[dict], *, fractions: bool = False, replace: bool = Fals
                 site[key] = value
         if _restore_measurement(site, saved.get(site["id"])):
             loaded += 1
-        current[site["id"]] = _with_spin(site, index)
+        current[site["id"]] = site
     payload = {
         "saved_at": datetime.now(timezone.utc).isoformat(),
         "sites": sorted(current.values(), key=lambda site: (site["site"], site["year"])),
@@ -213,15 +104,6 @@ def merge(incoming: list[dict], *, fractions: bool = False, replace: bool = Fals
     GOLDEN_SAVED.write_text(json.dumps(payload, indent=2) + "\n")
     payload["loaded"] = loaded
     return payload
-
-
-def _with_spin(site: dict, index: dict) -> dict:
-    key = (site.get("site") or site.get("name"), int(site["year"]))
-    if key not in index:
-        site["spin_up"] = None
-    else:
-        site["spin_up"] = bool(index[key])
-    return site
 
 
 def photo_status() -> dict:
@@ -269,6 +151,7 @@ def _measure_all(rows: list[dict]) -> None:
                     measured = measure_site(site, lambda message: _photo_set(message=message))
                 except Exception as error:  # noqa: BLE001 - one camera must not stop the rest
                     measured = {"photo_error": str(error)}
+            measured.update(spin_flags(site["id"]))
             current.update(measured)
             if current.get("phases") or current.get("masks") is not None:
                 _store_measurement(current)

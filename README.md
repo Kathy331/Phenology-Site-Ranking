@@ -46,7 +46,7 @@ earthengine authenticate
 
 A run can cover 2023, 2024, and 2025 together. Download this list writes a CSV with `site, year, lat, lon, ndvi_cv, water_pct, urban_pct`. Water and urban are percent. There is no golden column. Ranking imports one or more of those files. If that site and year already have photo measurements in `data/golden/measurements.json`, the import loads those saved results.
 
-Spin-up is a GVF green-up date of day 1. Those cameras are listed under the rank. For 2023 and 2024 the check uses the anomaly scores, then a local GVF series when the scores have no row. For 2025, and for any camera-year still missing a series, the check samples the official daily VIIRS regional GVF grid and runs the same NOAA green-up fit. Measure photos downloads one midday frame per imported camera and records Laplacian blur and the sky fraction of the top third.
+After Measure photos, Ranking checks NDVI spin-up and GCC spin-up from the saved camera curves. A curve is spin-up when its start of season is day 1. Import and page load do not run that check. Measure photos downloads one midday frame per imported camera and records Laplacian blur and the sky fraction of the top third.
 
 Click a camera on the Golden map to open the layer toolkit. Hover a layer for the explanation. Water and urban are ESA WorldCover. NDVI CV draws summer Sentinel-2 greenness. Divergence is the NDVI-versus-GCC number, not a map color.
 

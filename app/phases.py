@@ -72,6 +72,32 @@ def curve_path(site_id: str) -> Path:
     return CURVES / f"{_safe(site_id)}.json"
 
 
+def spin_flags(site_id: str) -> dict:
+    """NDVI and GCC spin-up from the saved camera curves. SOS on day 1 is spin-up."""
+    blank = {"ndvi_spin_up": None, "gcc_spin_up": None}
+    path = curve_path(site_id)
+    if not path.exists():
+        return blank
+    curves = json.loads(path.read_text())
+    return {
+        "ndvi_spin_up": _spin_from_points(curves.get("ndvi") or []),
+        "gcc_spin_up": _spin_from_points(curves.get("gcc") or []),
+    }
+
+
+def _spin_from_points(points: list[dict]) -> bool | None:
+    if len(points) < 10:
+        return None
+    phases = _noaa()["compute_phases"](
+        np.array([point["doy"] for point in points], dtype=float),
+        np.array([point["value"] for point in points], dtype=float),
+    )
+    sos = phases.get("SOS") if isinstance(phases, dict) else None
+    if sos is None or not np.isfinite(sos):
+        return False
+    return float(sos) == 1.0
+
+
 def measure_site(site: dict, note) -> dict:
     """Fetch the year's curves, the eight phase photos, blur, and the mask estimate."""
     mods = _noaa()
@@ -106,6 +132,7 @@ def measure_site(site: dict, note) -> dict:
 
     masks = measure_masks(site, note)
     blurs = [item["blur"] for item in phases if item.get("blur") is not None]
+    flags = spin_flags(site["id"])
     return {
         "phases": phases,
         "blur": round(float(np.median(blurs)), 1) if blurs else None,
@@ -114,6 +141,8 @@ def measure_site(site: dict, note) -> dict:
         "distance": masks.get("distance"),
         "mask_count": masks.get("mask_count"),
         "masks": masks.get("masks") or [],
+        "ndvi_spin_up": flags["ndvi_spin_up"],
+        "gcc_spin_up": flags["gcc_spin_up"],
         "photo_error": None if blurs else "No phase photo could be measured.",
         "image": next((item["image"] for item in phases if item.get("image")), None),
     }

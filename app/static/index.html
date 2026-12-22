@@ -114,7 +114,6 @@
             </table>
           </div>
           <button id="golden-download" type="button" class="primary">Download this list</button>
-          <p class="hint">The file columns are site, year, lat, lon, ndvi_cv, water_pct, and urban_pct. Water and urban are percent. There is no golden column. Import that file on Ranking. More than one file can be imported.</p>
         </div>
       </section>
 
@@ -153,7 +152,8 @@
                 <th>Vegetation</th>
                 <th class="num">Blur</th>
                 <th class="num">Mask %</th>
-                <th>Spin-up</th>
+                <th>NDVI spin-up</th>
+                <th>GCC spin-up</th>
                 <th>Distance</th>
                 <th>View angle</th>
                 <th>Image clarity</th>
@@ -167,21 +167,6 @@
               </tr>
             </thead>
             <tbody id="rank-list"></tbody>
-          </table>
-        </div>
-        <h2>Spin-up</h2>
-        <p class="hint">These cameras stay out of the rank. The green-up date is day 1, so the season start is not trusted.</p>
-        <div class="table-scroll">
-          <table class="board">
-            <thead>
-              <tr>
-                <th>Site</th>
-                <th>Year</th>
-                <th>Vegetation</th>
-                <th>Spin-up</th>
-              </tr>
-            </thead>
-            <tbody id="spin-list"></tbody>
           </table>
         </div>
       </section>
@@ -211,7 +196,7 @@
 
       <section id="panel-weights" hidden>
         <h2>Trait weights</h2>
-        <p class="hint">These sliders do not change the ranking. Spin-up sites stay off the rank.</p>
+        <p class="hint">These sliders do not change the ranking.</p>
         <div id="sliders"></div>
         <button id="reset-weights" type="button" class="secondary">Reset weights</button>
       </section>
@@ -266,7 +251,7 @@
         <h3>Blur, mask, and rank</h3>
         <p>Blur is the Laplacian variance of each kept photo. A higher number is sharper. The site blur on Ranking is the median of those photo values. Each photo is also compared with the median blur of the same curve and the same phase across the imported list.</p>
         <p>The distance label comes from the ROI mask, not from a measured range. The page uses the mask that covers 1 July of that year, or the last mask that overlaps the year. A mask that covers at least 40% of the frame and has four or fewer canopy pieces is marked too close. A mask that covers 8% or less is marked too far. Anything else is marked fine.</p>
-        <p>After Measure photos, the rank uses NDVI CV, water, urban, blur compared within the same phase, and that distance label. A camera whose satellite green-up date is day 1 is listed as spin-up and left out of the rank. Spin-up uses the same NOAA green-up fit on that camera’s GVF series for the year. The series needs at least 10 points. If no GVF series exists, spin-up stays unchecked.</p>
+        <p>After Measure photos, the rank uses NDVI CV, water, urban, blur compared within the same phase, and that distance label. NDVI spin-up and GCC spin-up are checked from those camera curves after Measure photos. A curve is spin-up when its start of season is day 1. The series needs at least 10 points.</p>
       </section>
       -->
 

@@ -32,7 +32,6 @@ const state = {
 };
 
 const rankList = document.getElementById("rank-list");
-const spinList = document.getElementById("spin-list");
 const detail = document.getElementById("detail");
 const sliders = document.getElementById("sliders");
 const calibration = document.getElementById("calibration");
@@ -155,16 +154,10 @@ function rankedRows() {
     note: (state.annotations[site.id] || {}).note || "",
   }));
   rows.sort((a, b) => (b.rank_score ?? -Infinity) - (a.rank_score ?? -Infinity) || a.site.localeCompare(b.site) || a.year - b.year);
-  const ranked = [];
-  const spin = [];
-  for (const row of rows) {
-    if (row.spin_up === true) spin.push(row);
-    else ranked.push(row);
-  }
-  ranked.forEach((row, index) => {
+  rows.forEach((row, index) => {
     row.rank = index + 1;
   });
-  return { ranked, spin };
+  return { ranked: rows };
 }
 
 function render() {
@@ -174,23 +167,21 @@ function render() {
     text.textContent = "Save a golden-site file on the Golden tab. Ranking and Site use that file.";
     calibration.append(text);
     rankList.replaceChildren();
-    spinList.replaceChildren();
     renderDetail(null);
     updateCrumb();
     return;
   }
-  const { ranked, spin } = rankedRows();
+  const { ranked } = rankedRows();
   calibration.replaceChildren();
   const text = document.createElement("p");
-  const unchecked = state.sites.filter((site) => site.spin_up === null).length;
+  const unchecked = state.sites.filter((site) => site.ndvi_spin_up === null || site.ndvi_spin_up === undefined || site.gcc_spin_up === null || site.gcc_spin_up === undefined).length;
   text.textContent = unchecked
-    ? `${ranked.length} sites in the rank, best first. ${spin.length} have a green-up date of day 1 and sit below the rank. ${unchecked} still have no GVF series, so spin-up was not checked.`
-    : `${ranked.length} sites in the rank, best first. ${spin.length} have a green-up date of day 1 and sit below the rank.`;
+    ? `${ranked.length} sites in the rank, best first. ${unchecked} still need Measure photos before NDVI and GCC spin-up are checked.`
+    : `${ranked.length} sites in the rank, best first.`;
   calibration.append(text);
   setRankViewButtons();
   rankList.replaceChildren(...ranked.map((row) => siteRow(row)));
-  spinList.replaceChildren(...spin.map((row) => spinRow(row)));
-  const selected = [...ranked, ...spin].find((row) => row.id === state.selected);
+  const selected = ranked.find((row) => row.id === state.selected);
   renderDetail(selected || null);
   updateCrumb();
 }
@@ -218,7 +209,8 @@ function siteRow(row) {
     cell(vegLabel(row.site)),
     numCellText(row.blur === null || row.blur === undefined ? "—" : String(row.blur)),
     numCellText(formatPercent(row.mask_fraction)),
-    cell(spinLabel(row)),
+    cell(spinLabel(row.ndvi_spin_up)),
+    cell(spinLabel(row.gcc_spin_up)),
     cell(rankSheetValue(row, "distance")),
     cell(rankSheetValue(row, "angle")),
     cell(rankSheetValue(row, "clarity")),
@@ -261,34 +253,9 @@ function rankNote(row) {
   return note || "--";
 }
 
-function spinRow(row) {
-  const tr = document.createElement("tr");
-  tr.className = "site-row" + (row.id === state.selected ? " is-selected" : "");
-  tr.tabIndex = 0;
-  const select = () => {
-    state.selected = row.id;
-    showSection("site");
-    render();
-  };
-  tr.addEventListener("click", select);
-  tr.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      select();
-    }
-  });
-  tr.append(
-    cell(row.site),
-    cell(String(row.year)),
-    cell(vegLabel(row.site)),
-    cell("yes"),
-  );
-  return tr;
-}
-
-function spinLabel(row) {
-  if (row.spin_up === true) return "yes";
-  if (row.spin_up === false) return "no";
+function spinLabel(value) {
+  if (value === true) return "yes";
+  if (value === false) return "no";
   return "not checked";
 }
 
@@ -393,7 +360,8 @@ function renderDetail(row) {
     ["Mask count", row.mask_count === null || row.mask_count === undefined ? "—" : String(row.mask_count)],
     ["Canopy blobs", row.blobs === null || row.blobs === undefined ? "—" : String(row.blobs)],
     ["Distance estimate", row.distance || "not measured"],
-    ["Spin-up", spinLabel(row)],
+    ["NDVI spin-up", spinLabel(row.ndvi_spin_up)],
+    ["GCC spin-up", spinLabel(row.gcc_spin_up)],
   ];
   for (const [label, value] of measures) {
     const tr = document.createElement("tr");
@@ -1110,7 +1078,7 @@ function downloadRankSheet() {
   const { ranked } = rankedRows();
   const review = state.rankView === "review";
   const header = [
-    "rank", "site", "year", "vegetation", "blur", "mask_pct", "spin_up",
+    "rank", "site", "year", "vegetation", "blur", "mask_pct", "ndvi_spin_up", "gcc_spin_up",
     "distance", "view_angle", "image_clarity", "camera_stability",
     "surrounding_forest", "mask_count", "canopy_amount", "forest_type", "mask_quality",
   ];
@@ -1124,7 +1092,8 @@ function downloadRankSheet() {
       csvCell(vegLabel(row.site)),
       row.blur === null || row.blur === undefined ? "" : row.blur,
       csvNumber(row.mask_fraction, 1, 100),
-      csvCell(spinLabel(row)),
+      csvCell(spinLabel(row.ndvi_spin_up)),
+      csvCell(spinLabel(row.gcc_spin_up)),
       csvCell(rankSheetValue(row, "distance")),
       csvCell(rankSheetValue(row, "angle")),
       csvCell(rankSheetValue(row, "clarity")),
