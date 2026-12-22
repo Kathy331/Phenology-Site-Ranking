@@ -73,7 +73,7 @@ def curve_path(site_id: str) -> Path:
 
 
 def spin_flags(site_id: str) -> dict:
-    """NDVI and GCC spin-up from the saved camera curves. SOS on day 1 is spin-up."""
+    """NDVI and GCC spin-up from the saved camera curves. SOS on the first day is spin-up."""
     blank = {"ndvi_spin_up": None, "gcc_spin_up": None}
     path = curve_path(site_id)
     if not path.exists():
@@ -95,7 +95,8 @@ def _spin_from_points(points: list[dict]) -> bool | None:
     sos = phases.get("SOS") if isinstance(phases, dict) else None
     if sos is None or not np.isfinite(sos):
         return False
-    return float(sos) == 1.0
+    first = min(point["doy"] for point in points)
+    return float(sos) == float(first)
 
 
 def measure_site(site: dict, note) -> dict:
@@ -136,7 +137,6 @@ def measure_site(site: dict, note) -> dict:
     return {
         "phases": phases,
         "blur": round(float(np.median(blurs)), 1) if blurs else None,
-        "mask_fraction": masks.get("mask_fraction"),
         "blobs": masks.get("blobs"),
         "distance": masks.get("distance"),
         "mask_count": masks.get("mask_count"),
@@ -151,7 +151,6 @@ def measure_site(site: dict, note) -> dict:
 def measure_masks(site: dict, note=None) -> dict:
     """Download every ROI mask that overlaps the site year. Does not fetch photos."""
     blank = {
-        "mask_fraction": None,
         "blobs": None,
         "distance": "not measured",
         "mask_count": None,
@@ -172,7 +171,6 @@ def measure_masks(site: dict, note=None) -> dict:
         saved.append(_save_mask(mods, camera, version))
     distance = _distance_from_file(camera, _mask_for_year(overlapping, year))
     return {
-        "mask_fraction": distance.get("mask_fraction"),
         "blobs": distance.get("blobs"),
         "distance": distance.get("distance"),
         "mask_count": len(overlapping),
@@ -323,7 +321,7 @@ def _mask_preview(path: Path) -> Path | None:
 
 
 def _distance_from_file(camera: str, version: dict | None) -> dict:
-    blank = {"mask_fraction": None, "blobs": None, "distance": "not measured"}
+    blank = {"blobs": None, "distance": "not measured"}
     if version is None:
         return blank
     path = MASKS / camera / version["maskfile"]
@@ -339,7 +337,7 @@ def _distance_from_file(camera: str, version: dict | None) -> dict:
         label = "too far"
     else:
         label = "fine"
-    return {"mask_fraction": round(fraction, 3), "blobs": blobs, "distance": label}
+    return {"blobs": blobs, "distance": label}
 
 
 def _masks_for_year(versions: list[dict], year: int) -> list[dict]:

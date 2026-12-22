@@ -17,7 +17,6 @@ from app.phases import attach_scores, curve_path, mask_image_path, measure_masks
 MEASURE_KEYS = (
     "phases",
     "blur",
-    "mask_fraction",
     "blobs",
     "distance",
     "photo_error",
@@ -49,6 +48,8 @@ def load() -> dict:
 
 def sites() -> list[dict]:
     rows = [dict(site) for site in load().get("sites") or []]
+    for row in rows:
+        row.pop("mask_fraction", None)
     attach_scores(rows)
     return rows
 
@@ -153,6 +154,7 @@ def _measure_all(rows: list[dict]) -> None:
                     measured = {"photo_error": str(error)}
             measured.update(spin_flags(site["id"]))
             current.update(measured)
+            current.pop("mask_fraction", None)
             if current.get("phases") or current.get("masks") is not None:
                 _store_measurement(current)
             stored[site["id"]] = current

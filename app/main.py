@@ -188,7 +188,6 @@ def site_phenology(site_id: str) -> dict:
         "phases": site.get("phases") or [],
         "blur": site.get("blur"),
         "blur_rel": site.get("blur_rel"),
-        "mask_fraction": site.get("mask_fraction"),
         "blobs": site.get("blobs"),
         "distance": site.get("distance"),
         "mask_count": site.get("mask_count"),
@@ -231,7 +230,6 @@ def save_flag(body: FlagBody) -> dict:
         "distance": body.distance,
         "blur": phase.get("blur"),
         "blur_rel": phase.get("blur_rel"),
-        "mask_fraction": site.get("mask_fraction"),
         "blobs": site.get("blobs"),
     }
     flags = [

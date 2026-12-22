@@ -208,7 +208,6 @@ function siteRow(row) {
     cell(String(row.year)),
     cell(vegLabel(row.site)),
     numCellText(row.blur === null || row.blur === undefined ? "—" : String(row.blur)),
-    numCellText(formatPercent(row.mask_fraction)),
     cell(spinLabel(row.ndvi_spin_up)),
     cell(spinLabel(row.gcc_spin_up)),
     cell(rankSheetValue(row, "distance")),
@@ -356,7 +355,6 @@ function renderDetail(row) {
     ["Urban %", formatPercent(row.urban_pct)],
     ["Blur", row.blur === null || row.blur === undefined ? "—" : String(row.blur)],
     ["Blur compared with the same phase", row.blur_rel === null || row.blur_rel === undefined ? "—" : String(row.blur_rel)],
-    ["Mask %", formatPercent(row.mask_fraction)],
     ["Mask count", row.mask_count === null || row.mask_count === undefined ? "—" : String(row.mask_count)],
     ["Canopy blobs", row.blobs === null || row.blobs === undefined ? "—" : String(row.blobs)],
     ["Distance estimate", row.distance || "not measured"],
@@ -1078,7 +1076,7 @@ function downloadRankSheet() {
   const { ranked } = rankedRows();
   const review = state.rankView === "review";
   const header = [
-    "rank", "site", "year", "vegetation", "blur", "mask_pct", "ndvi_spin_up", "gcc_spin_up",
+    "rank", "site", "year", "vegetation", "blur", "ndvi_spin_up", "gcc_spin_up",
     "distance", "view_angle", "image_clarity", "camera_stability",
     "surrounding_forest", "mask_count", "canopy_amount", "forest_type", "mask_quality",
   ];
@@ -1091,7 +1089,6 @@ function downloadRankSheet() {
       row.year,
       csvCell(vegLabel(row.site)),
       row.blur === null || row.blur === undefined ? "" : row.blur,
-      csvNumber(row.mask_fraction, 1, 100),
       csvCell(spinLabel(row.ndvi_spin_up)),
       csvCell(spinLabel(row.gcc_spin_up)),
       csvCell(rankSheetValue(row, "distance")),

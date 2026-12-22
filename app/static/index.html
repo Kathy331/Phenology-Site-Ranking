@@ -39,17 +39,14 @@
       <section id="panel-golden">
         <h2>Find golden sites</h2>
         <div class="threshold">
-          <p><strong>What the first screen checks</strong></p>
           <p>This check keeps a camera when the summer satellite box is even. The cutoffs are:</p>
           <ul>
             <li>NDVI CV &lt; 0.2</li>
             <li>water &lt; 10%</li>
             <li>non-vegetated (urban + bare) &lt; 10%</li>
           </ul>
-          <p>A second screen then scores how well the camera NDVI curve matches GCC. Lower divergence is stronger agreement.</p>
+          <p>then scores how well the camera NDVI curve matches GCC. Lower divergence is stronger agreement</p>
           <p>A golden site passed both screens, is in the USA, and has no other passing site within 4 km.</p>
-          <p>A camera here is a PhenoCam region of interest, not a random sample. The run keeps every infrared camera whose NDVI series includes the chosen year, then measures NDVI CV, water, and urban at that camera’s latitude and longitude.</p>
-          <p>The finished 2023/2024 run is the worked example, not this year’s result. It checked 1,281 site-years. 320 passed. 46 golden site-years share 12 places, which is 40 distinct sites. Blue marks the same place.</p>
         </div>
 
         <div class="controls">
@@ -61,7 +58,6 @@
           </fieldset>
           <button id="golden-run" type="button" class="primary">Run</button>
         </div>
-        <p class="hint">A run can include more than one year. Each year is checked on its own, then the rows are shown together. A year that has already finished is read from data/golden, for example data/golden/2025.json. Delete that file to run the year again. saved.json is the shorter list Ranking uses.</p>
 
         <div id="golden-loading" class="loading" hidden>
           <p id="golden-phase"></p>
@@ -151,7 +147,6 @@
                 <th>Year</th>
                 <th>Vegetation</th>
                 <th class="num">Blur</th>
-                <th class="num">Mask %</th>
                 <th>NDVI spin-up</th>
                 <th>GCC spin-up</th>
                 <th>Distance</th>
@@ -251,7 +246,7 @@
         <h3>Blur, mask, and rank</h3>
         <p>Blur is the Laplacian variance of each kept photo. A higher number is sharper. The site blur on Ranking is the median of those photo values. Each photo is also compared with the median blur of the same curve and the same phase across the imported list.</p>
         <p>The distance label comes from the ROI mask, not from a measured range. The page uses the mask that covers 1 July of that year, or the last mask that overlaps the year. A mask that covers at least 40% of the frame and has four or fewer canopy pieces is marked too close. A mask that covers 8% or less is marked too far. Anything else is marked fine.</p>
-        <p>After Measure photos, the rank uses NDVI CV, water, urban, blur compared within the same phase, and that distance label. NDVI spin-up and GCC spin-up are checked from those camera curves after Measure photos. A curve is spin-up when its start of season is day 1. The series needs at least 10 points.</p>
+        <p>After Measure photos, the rank uses NDVI CV, water, urban, blur compared within the same phase, and that distance label. NDVI spin-up and GCC spin-up are checked from those camera curves after Measure photos. A curve is spin-up when its start of season is the first day in that year's series. The series needs at least 10 points.</p>
       </section>
       -->
 
