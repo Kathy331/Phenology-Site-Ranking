@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -24,6 +24,16 @@ IMAGES.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="PhenoCam site ranking")
 app.mount("/media", StaticFiles(directory=IMAGES), name="media")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+NO_STORE_PATHS = {"/", "/static/app.js", "/static/style.css"}
+
+
+@app.middleware("http")
+async def no_store_page_assets(request, call_next):
+    response = await call_next(request)
+    if request.url.path in NO_STORE_PATHS:
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class AnnotationBody(BaseModel):
@@ -95,78 +105,27 @@ def state() -> dict:
     }
 
 
-def _agent_log(hypothesis_id: str, location: str, message: str, data: dict) -> None:
-    # #region agent log
-    try:
-        import time
-        payload = {
-            "sessionId": "0f96b9",
-            "id": f"log_{int(time.time() * 1000)}",
-            "timestamp": int(time.time() * 1000),
-            "location": location,
-            "message": message,
-            "data": data,
-            "hypothesisId": hypothesis_id,
-            "runId": "pre-fix",
-        }
-        with open("/Applications/Home/All School/School Past/2026 Fall/CISESS/Code/.cursor/debug-0f96b9.log", "a") as handle:
-            handle.write(json.dumps(payload) + "\n")
-    except Exception:
-        pass
-    # #endregion
-
-
 @app.get("/api/golden/status")
-def golden_state(request: Request) -> dict:
-    payload = golden_status()
-    _agent_log("A", "main.py:golden_state", "golden status", {
-        "ua": request.headers.get("user-agent", "")[:180],
-        "available": payload.get("available"),
-        "running": payload.get("running"),
-        "phase": payload.get("phase"),
-        "cached": payload.get("cached"),
-        "message": payload.get("message"),
-    })
-    return payload
+def golden_state() -> dict:
+    return golden_status()
 
 
 @app.post("/api/golden/run")
-def golden_run(body: YearsBody, request: Request) -> dict:
+def golden_run(body: YearsBody) -> dict:
     try:
-        payload = start_golden(body.years)
+        return start_golden(body.years)
     except RuntimeError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    _agent_log("D", "main.py:golden_run", "golden run", {
-        "ua": request.headers.get("user-agent", "")[:180],
-        "years": body.years,
-        "running": payload.get("running"),
-        "phase": payload.get("phase"),
-        "cached": payload.get("cached"),
-        "message": payload.get("message"),
-    })
-    return payload
 
 
 @app.get("/api/golden/results")
-def golden_results(year: int, request: Request) -> dict:
+def golden_results(year: int) -> dict:
     path = result_path(year)
     if year not in YEARS or not path.exists():
-        _agent_log("B", "main.py:golden_results", "golden results missing", {
-            "ua": request.headers.get("user-agent", "")[:180],
-            "year": year,
-            "exists": path.exists(),
-        })
         raise HTTPException(status_code=404, detail="No results for that year yet.")
-    payload = json.loads(path.read_text())
-    _agent_log("B", "main.py:golden_results", "golden results", {
-        "ua": request.headers.get("user-agent", "")[:180],
-        "year": year,
-        "sites": len(payload.get("sites") or []),
-        "counts": payload.get("counts"),
-    })
-    return payload
+    return json.loads(path.read_text())
 
 
 @app.get("/api/golden/layers")

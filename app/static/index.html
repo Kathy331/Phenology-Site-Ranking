@@ -138,10 +138,14 @@
         <p class="hint">Spin-up means the satellite green-up fit landed on day 1 (GVF SOS = 1). NOAA leaves those out of the ranking because the fit did not find a real start. The check uses that camera’s GVF series for the year.</p>
 
         <h2>Ranked sites</h2>
+        <div class="controls" role="group" aria-label="Which ranking sheet to show">
+          <button id="show-estimated" type="button" class="primary">Estimated</button>
+          <button id="show-review" type="button" class="secondary">Your review</button>
+        </div>
         <div class="table-scroll">
           <table class="board">
             <thead>
-              <tr>
+              <tr id="rank-head">
                 <th>Rank</th>
                 <th>Site</th>
                 <th>Year</th>
@@ -149,6 +153,13 @@
                 <th class="num">Blur</th>
                 <th class="num">Mask %</th>
                 <th>Spin-up</th>
+                <th>Distance</th>
+                <th>View angle</th>
+                <th>Image clarity</th>
+                <th>Camera stability</th>
+                <th>Surrounding forest</th>
+                <th>Mask stability</th>
+                <th id="rank-note-head" hidden>Note</th>
               </tr>
             </thead>
             <tbody id="rank-list"></tbody>
@@ -260,6 +271,6 @@
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/static/app.js?v=debug2"></script>
+  <script src="/static/app.js"></script>
 </body>
 </html>
