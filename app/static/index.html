@@ -185,12 +185,16 @@
       <section id="panel-site" hidden>
         <div id="site-head"></div>
         <div id="site-top" class="site-top" hidden>
-          <div id="zoom" class="zoom">
-            <p class="section-label">Photos //</p>
-            <div id="zoom-gallery" class="zoom-gallery">
-              <p class="hint">Click a point on a curve to open the GCC and NDVI photos for that day of the year.</p>
+          <div class="site-visual">
+            <div id="zoom" class="zoom">
+              <p class="section-label">Photos //</p>
+              <div id="zoom-gallery" class="zoom-gallery">
+                <p class="hint">Click a point on a curve to open the GCC and NDVI photos for that day of the year.</p>
+              </div>
+              <p id="zoom-caption" class="hint"></p>
             </div>
-            <p id="zoom-caption" class="hint"></p>
+            <div id="site-curves" class="site-curves"></div>
+            <p id="curve-note" class="hint" hidden></p>
           </div>
           <div id="site-notes" class="site-notes"></div>
         </div>
@@ -270,6 +274,7 @@
     <p>Planned scoring work beyond this page includes land cover, a view classifier, and phenology box plots. The sample scores in the ranking note are a layout sketch.</p>
   </footer>
 
+  <p id="notice" class="notice" hidden role="status" aria-live="polite"></p>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/static/app.js"></script>
 </body>

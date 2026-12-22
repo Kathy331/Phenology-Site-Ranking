@@ -434,6 +434,11 @@ select {
   margin: 6px 0 10px;
   background: var(--page);
 }
+.site-notes textarea.noted {
+  border-color: var(--blue);
+  background: var(--wash);
+  color: var(--ink);
+}
 .review-hint { margin: 0 0 16px; max-width: none; }
 .review-group { margin: 0 0 16px; }
 .review-label {
@@ -465,12 +470,24 @@ select {
   color: #ffffff;
   border-color: var(--blue-dark);
 }
-.review-status { margin: 8px 0 0; max-width: none; }
+.notice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 5;
+  margin: 0;
+  max-width: 28ch;
+  padding: 10px 14px;
+  background: var(--navy);
+  color: #ffffff;
+  border: 1px solid var(--blue);
+}
+.site-visual { min-width: 0; }
 .site-curves {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 16px;
-  margin: 0 0 12px;
+  margin: 16px 0 0;
 }
 .curve {
   width: 100%;
@@ -560,7 +577,7 @@ select {
 }
 
 @media (max-width: 800px) {
-  .site-curves, .zoom-gallery { grid-template-columns: 1fr; }
+  .zoom-gallery { grid-template-columns: 1fr; }
   .shell { grid-template-columns: 1fr; }
   .side {
     display: flex;

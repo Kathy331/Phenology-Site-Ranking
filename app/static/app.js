@@ -318,6 +318,13 @@ function renderDetail(row) {
   const notes = document.getElementById("site-notes");
   siteHead.replaceChildren();
   notes.replaceChildren();
+  const curves = document.getElementById("site-curves");
+  if (curves) curves.replaceChildren();
+  const curveNote = document.getElementById("curve-note");
+  if (curveNote) {
+    curveNote.hidden = true;
+    curveNote.textContent = "";
+  }
   clearPhotos();
   state.phenology = null;
   if (!row) {
@@ -356,14 +363,10 @@ function renderDetail(row) {
       : "Spin-up was not checked. This camera-year has no GVF series.";
   siteHead.append(spin);
 
-  const curves = document.createElement("div");
-  curves.id = "site-curves";
-  curves.className = "site-curves";
   const waiting = document.createElement("p");
   waiting.className = "hint";
   waiting.textContent = row.phases ? "Loading the GCC and NDVI curves." : "Measure photos on Ranking to draw the curves and pull the phase photos.";
-  curves.append(waiting);
-  detail.append(curves);
+  if (curves) curves.append(waiting);
   if (row.photo_error) {
     const missing = document.createElement("p");
     missing.className = "hint";
@@ -511,8 +514,10 @@ function noteEditor(row) {
   const area = document.createElement("textarea");
   area.id = "review-note";
   area.value = current.note;
+  markNoteField(area, current.note, current.note);
   area.addEventListener("input", () => {
     state.drafts[row.id] = area.value;
+    markNoteField(area, (state.annotations[row.id] || {}).note || "", area.value);
   });
   const save = document.createElement("button");
   save.type = "button";
@@ -523,13 +528,18 @@ function noteEditor(row) {
     next.note = area.value;
     state.annotations[row.id] = next;
     delete state.drafts[row.id];
+    markNoteField(area, next.note, next.note);
     saveAnnotation(row.id);
   });
-  const status = document.createElement("p");
-  status.id = "review-status";
-  status.className = "hint review-status";
-  wrap.append(noteLabel, area, save, status);
+  wrap.append(noteLabel, area, save);
   return wrap;
+}
+
+function markNoteField(area, savedNote, currentNote) {
+  const previous = Boolean(String(savedNote || "").trim());
+  const changed = String(currentNote || "") !== String(savedNote || "");
+  const filled = Boolean(String(currentNote || "").trim());
+  area.classList.toggle("noted", previous || changed || filled);
 }
 
 function markReviewToggles(wrap, current) {
@@ -628,10 +638,20 @@ function saveAnnotation(siteId) {
   return reviewSave;
 }
 
+let noticeTimer = null;
+
+function showNotice(message) {
+  const notice = document.getElementById("notice");
+  if (!notice) return;
+  notice.hidden = false;
+  notice.textContent = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    notice.hidden = true;
+  }, 2500);
+}
+
 async function writeAnnotation(siteId) {
-  const status = document.getElementById("review-status");
-  statusEl.textContent = "Saving review…";
-  if (status) status.textContent = "Saving review…";
   const response = await fetch(`/api/annotations/${encodeURIComponent(siteId)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -639,8 +659,8 @@ async function writeAnnotation(siteId) {
   });
   if (response.ok) state.annotations[siteId] = await response.json();
   const message = response.ok ? "Review saved." : "Review could not be saved.";
-  statusEl.textContent = message;
-  if (status) status.textContent = message;
+  statusEl.textContent = "";
+  showNotice(message);
 }
 
 function setGoldenView(view) {
@@ -1231,11 +1251,12 @@ async function loadPhenology(row) {
   }
   host.append(curveBlock("GCC", payload.curves.gcc || [], payload.phases || [], "gcc"));
   host.append(curveBlock("NDVI", payload.curves.ndvi || [], payload.phases || [], "ndvi"));
-  const why = document.createElement("p");
-  why.className = "hint";
-  const missing = (payload.phases || []).filter((item) => item.error).length;
-  why.textContent = `Distance is an estimate from the ROI mask, not a measured range. ${missing} phase photos are missing.`;
-  host.after(why);
+  const why = document.getElementById("curve-note");
+  if (why) {
+    const missing = (payload.phases || []).filter((item) => item.error).length;
+    why.hidden = false;
+    why.textContent = `Distance is an estimate from the ROI mask, not a measured range. ${missing} phase photos are missing.`;
+  }
 }
 
 function curveBlock(label, points, phases, series) {
