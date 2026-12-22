@@ -627,12 +627,22 @@ function renderGolden() {
     const golden = rows.filter((site) => site.golden).length;
     return `${year}: ${rows.length} cameras with NDVI, ${both} passed both screens, ${golden} golden.`;
   }).join(" ");
-  renderBreakdown(allSites);
-  const sites = visibleGoldenSites();
-  goldenList.replaceChildren(...sites.map((site) => goldenRow(site)));
-  goldenResults.hidden = false;
-  renderMap(sites);
-  showToolkit();
+  try {
+    renderBreakdown(allSites);
+    const sites = visibleGoldenSites();
+    goldenList.replaceChildren(...sites.map((site) => goldenRow(site)));
+    goldenResults.hidden = false;
+    renderMap(sites);
+    showToolkit();
+    // #region agent log
+    fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"C",location:"app.js:renderGolden",message:"renderGolden ok",data:{allSites:allSites.length,visible:sites.length,resultsHidden:goldenResults.hidden,loadingHidden:goldenLoading.hidden,ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+    // #endregion
+  } catch (error) {
+    // #region agent log
+    fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"C",location:"app.js:renderGolden",message:"renderGolden threw",data:{error:String(error),allSites:allSites.length,resultsHidden:goldenResults.hidden,loadingHidden:goldenLoading.hidden,ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+    // #endregion
+    throw error;
+  }
 }
 
 const CV_MAX = 0.2;
@@ -802,6 +812,9 @@ function showLoading(payload) {
     ? ` Loaded ${payload.cached.join(", ")} from the saved file.`
     : "";
   goldenPhase.textContent = `${payload.message || "Running."}${cached}`;
+  // #region agent log
+  fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"D",location:"app.js:showLoading",message:"showLoading",data:{phase:payload.phase,running:payload.running,message:payload.message,cached:payload.cached,shown:goldenPhase.textContent,loadingHidden:goldenLoading.hidden,resultsHidden:goldenResults.hidden,ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+  // #endregion
   const total = Number(payload.total) || 0;
   const done = Number(payload.done) || 0;
   goldenBar.style.width = total ? `${Math.round((100 * done) / total)}%` : "0%";
@@ -814,6 +827,9 @@ function selectedYears() {
 
 async function runGolden() {
   const years = selectedYears();
+  // #region agent log
+  fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"E",location:"app.js:runGolden",message:"runGolden",data:{years,checked:[...document.querySelectorAll("input[name='golden-year']")].map((box)=>({value:box.value,checked:box.checked})),ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+  // #endregion
   if (!years.length) {
     goldenLoading.hidden = false;
     goldenPhase.textContent = "Choose at least one year.";
@@ -838,6 +854,9 @@ async function runGolden() {
     showLoading(payload);
     await loadGoldenYears(payload.years || years);
     goldenLoading.hidden = true;
+    // #region agent log
+    fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"D",location:"app.js:runGolden",message:"runGolden cached done",data:{years:payload.years||years,loadingHidden:goldenLoading.hidden,resultsHidden:goldenResults.hidden,phase:goldenPhase.textContent,summary:goldenSummary.textContent,rows:goldenList.children.length,ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+    // #endregion
     return;
   }
   goldenResults.hidden = true;
@@ -872,8 +891,10 @@ function pollGolden() {
 
 async function loadGoldenYears(years) {
   const loaded = [];
+  const fetchInfo = [];
   for (const year of years) {
     const response = await fetch(`/api/golden/results?year=${year}`);
+    fetchInfo.push({ year, ok: response.ok, status: response.status });
     if (!response.ok) continue;
     const payload = await response.json();
     loaded.push(payload);
@@ -882,6 +903,9 @@ async function loadGoldenYears(years) {
   document.querySelectorAll("input[name='golden-year']").forEach((box) => {
     box.checked = loadedYears.has(box.value);
   });
+  // #region agent log
+  fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"B",location:"app.js:loadGoldenYears",message:"loadGoldenYears fetched",data:{years,fetchInfo,loadedYears:[...loadedYears],siteCounts:loaded.map((payload)=>(payload.sites||[]).length),checked:[...document.querySelectorAll("input[name='golden-year']")].map((box)=>({value:box.value,checked:box.checked})),resultsHidden:goldenResults.hidden,loadingHidden:goldenLoading.hidden,ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+  // #endregion
   if (!loaded.length) {
     state.golden = null;
     goldenResults.hidden = true;
@@ -1160,8 +1184,14 @@ function pollPhotos() {
 
 async function bootGolden() {
   const response = await fetch("/api/golden/status");
+  // #region agent log
+  fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"A",location:"app.js:bootGolden",message:"bootGolden status",data:{ok:response.ok,status:response.status,checked:[...document.querySelectorAll("input[name='golden-year']")].map((box)=>({value:box.value,checked:box.checked})),ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+  // #endregion
   if (!response.ok) return;
   const payload = await response.json();
+  // #region agent log
+  fetch("http://127.0.0.1:7378/ingest/e962d5c1-a61c-428c-8b2d-d28c31fbddc9",{method:"POST",headers:{"Content-Type":"application/json","X-Debug-Session-Id":"0f96b9"},body:JSON.stringify({sessionId:"0f96b9",runId:"pre-fix",hypothesisId:"A",location:"app.js:bootGolden",message:"bootGolden payload",data:{available:payload.available,running:payload.running,phase:payload.phase,cached:payload.cached,message:payload.message,ua:navigator.userAgent.slice(0,180)},timestamp:Date.now()})}).catch(()=>{});
+  // #endregion
   if (payload.running) {
     showLoading(payload);
     pollGolden();
