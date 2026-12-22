@@ -539,7 +539,8 @@ select {
   text-align: left;
 }
 .mask-card.selected { outline: 2px solid var(--focus); outline-offset: 2px; }
-.mask-card img {
+.mask-card img,
+.mask-card .mask-blank {
   display: block;
   width: 100%;
   height: 90px;

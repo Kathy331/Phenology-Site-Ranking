@@ -735,13 +735,13 @@ function breakdownYear(sites, year) {
   thead.append(head);
   const body = document.createElement("tbody");
   [
-    ["NDVI CV 0.2 or higher", cv, "Summer greenness inside the box is uneven."],
-    ["Water 10% or more", water, "ESA WorldCover water inside the box."],
-    ["Urban 10% or more", urban, "ESA WorldCover built-up land inside the box."],
-    ["Bare ground 10% or more", bare, "ESA WorldCover bare ground. Added to urban for the screen."],
-    ["Urban + bare 10% or more", nonveg, "The non-vegetated fraction the screen actually uses."],
-    ["No Earth Engine measurement", noSatellite, "The summer satellite box returned no NDVI."],
-    ["No GCC score", sites.length - gcc, "NDVI and GCC could not be compared for that year."],
+    ["NDVI CV 0.2 or higher", cv, "Summer greenness inside the box is uneven"],
+    ["Water 10% or more", water, "ESA WorldCover water inside the box"],
+    ["Urban 10% or more", urban, "ESA WorldCover built up land inside the box"],
+    ["Bare ground 10% or more", bare, "ESA WorldCover bare ground. Added to urban for the screen"],
+    ["Urban + bare 10% or more", nonveg, "The non-vegetated fraction the screen actually uses"],
+    ["No Earth Engine measurement", noSatellite, "The summer satellite box returned no NDVI"],
+    ["No GCC score", sites.length - gcc, "NDVI and GCC could not be compared for that year"],
   ].forEach(([check, count, why]) => {
     const row = document.createElement("tr");
     const name = document.createElement("td");
@@ -1493,11 +1493,25 @@ function showMasks(masks, count) {
   const gallery = document.createElement("div");
   gallery.className = "mask-gallery";
   gallery.setAttribute("role", "list");
+  const none = document.createElement("button");
+  none.type = "button";
+  none.className = "mask-card mask-none";
+  none.setAttribute("role", "listitem");
+  none.dataset.maskIndex = "-1";
+  const blank = document.createElement("span");
+  blank.className = "mask-blank";
+  blank.setAttribute("aria-hidden", "true");
+  const noneNote = document.createElement("span");
+  noneNote.textContent = "No mask";
+  none.append(blank, noneNote);
+  none.addEventListener("click", () => selectMask(-1));
+  gallery.append(none);
   state.masks.forEach((mask, index) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "mask-card" + (index === 0 ? " selected" : "");
     button.setAttribute("role", "listitem");
+    button.dataset.maskIndex = String(index);
     const image = document.createElement("img");
     image.alt = `Mask ${index + 1} from ${mask.start || "unknown"} to ${mask.end || "unknown"}`;
     if (mask.image) image.src = `/media/${mask.image}`;
@@ -1513,14 +1527,14 @@ function showMasks(masks, count) {
 
 function selectMask(index) {
   state.maskIndex = index;
-  document.querySelectorAll("#mask-box .mask-card").forEach((card, cardIndex) => {
-    card.classList.toggle("selected", cardIndex === index);
+  document.querySelectorAll("#mask-box .mask-card").forEach((card) => {
+    card.classList.toggle("selected", Number(card.dataset.maskIndex) === index);
   });
   paintMaskOverlay();
 }
 
 function paintMaskOverlay() {
-  const mask = state.masks[state.maskIndex];
+  const mask = state.maskIndex < 0 ? null : state.masks[state.maskIndex];
   state.zoomPanes.forEach((pane) => {
     let canvas = pane.stage.querySelector("canvas.mask-overlay");
     if (!mask || !mask.image || !pane.image.src) {
