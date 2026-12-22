@@ -43,6 +43,8 @@ class AnnotationBody(BaseModel):
     distance: str | None = None
     clarity: str | None = None
     stability: str | None = None
+    canopy: str | None = None
+    forest: str | None = None
 
 
 class WeightsBody(BaseModel):
@@ -245,10 +247,12 @@ def save_annotation(site_id: str, body: AnnotationBody) -> dict:
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown tags: {unknown}")
     review = {
-        "angle": _choice(body.angle, {"top to down", "down to top", "side", "across"}, "Angle"),
+        "angle": _choice(body.angle, {"top to down", "down to top", "side"}, "Angle"),
         "distance": _choice(body.distance, {"farther", "too close"}, "Distance"),
         "clarity": _choice(body.clarity, {"sharp", "blurry"}, "Clarity"),
         "stability": _choice(body.stability, {"fixed", "moved"}, "Camera stability"),
+        "canopy": _choice(body.canopy, {"many crowns", "few crowns"}, "Canopy amount"),
+        "forest": _choice(body.forest, {"deciduous", "evergreen", "mixed"}, "Forest type"),
     }
     annotations = _read_optional(ANNOTATIONS) or {}
     previous = annotations.get(site_id) or {}

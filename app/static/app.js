@@ -222,6 +222,8 @@ function siteRow(row) {
     cell(rankSheetValue(row, "stability")),
     cell("--"),
     cell("--"),
+    cell(rankSheetValue(row, "canopy")),
+    cell(rankSheetValue(row, "forest")),
   );
   if (state.rankView === "review") tr.append(cell(rankNote(row)));
   return tr;
@@ -354,15 +356,6 @@ function renderDetail(row) {
   head.append(titles, veg);
   siteHead.append(head);
 
-  const spin = document.createElement("p");
-  spin.className = "metric";
-  spin.textContent = row.spin_up === true
-    ? "Spin-up. The satellite green-up fit is day 1, so this camera is out of the rank."
-    : row.spin_up === false
-      ? "Not a spin-up. The satellite green-up fit is after day 1."
-      : "Spin-up was not checked. This camera-year has no GVF series.";
-  siteHead.append(spin);
-
   const waiting = document.createElement("p");
   waiting.className = "hint";
   waiting.textContent = row.phases ? "Loading the GCC and NDVI curves." : "Measure photos on Ranking to draw the curves and pull the phase photos.";
@@ -410,12 +403,11 @@ const REVIEW_GROUPS = [
     key: "angle",
     label: "Angle",
     prompt: "Which way is the camera looking?",
-    layout: "quad",
+    layout: "pair",
     options: [
-      ["top to down", "More top to down"],
+      ["top to down", "Top to down"],
       ["down to top", "Down to top"],
       ["side", "Side"],
-      ["across", "Across"],
     ],
   },
   {
@@ -424,8 +416,8 @@ const REVIEW_GROUPS = [
     prompt: "How far is the canopy?",
     layout: "pair",
     options: [
-      ["farther", "Farther (many crowns)"],
-      ["too close", "Too close (few big crowns)"],
+      ["farther", "Farther"],
+      ["too close", "Too close"],
     ],
   },
   {
@@ -448,6 +440,27 @@ const REVIEW_GROUPS = [
       ["moved", "Moved or rotated"],
     ],
   },
+  {
+    key: "canopy",
+    label: "Canopy amount",
+    prompt: "How much canopy is in the mask?",
+    layout: "pair",
+    options: [
+      ["many crowns", "Many crowns"],
+      ["few crowns", "Few crowns"],
+    ],
+  },
+  {
+    key: "forest",
+    label: "Forest type",
+    prompt: "What forest type is around the camera?",
+    layout: "pair",
+    options: [
+      ["deciduous", "Deciduous"],
+      ["evergreen", "Evergreen"],
+      ["mixed", "Mixed"],
+    ],
+  },
 ];
 
 function reviewState(siteId) {
@@ -459,6 +472,8 @@ function reviewState(siteId) {
     distance: saved.distance || null,
     clarity: saved.clarity || null,
     stability: saved.stability || null,
+    canopy: saved.canopy || null,
+    forest: saved.forest || null,
   };
 }
 
@@ -1077,7 +1092,7 @@ function downloadRankSheet() {
   const header = [
     "rank", "site", "year", "vegetation", "blur", "mask_pct", "spin_up",
     "distance", "view_angle", "image_clarity", "camera_stability",
-    "surrounding_forest", "mask_stability",
+    "surrounding_forest", "mask_stability", "canopy_amount", "forest_type",
   ];
   if (review) header.push("note");
   const lines = [header.join(",")];
@@ -1096,6 +1111,8 @@ function downloadRankSheet() {
       csvCell(rankSheetValue(row, "stability")),
       "--",
       "--",
+      csvCell(rankSheetValue(row, "canopy")),
+      csvCell(rankSheetValue(row, "forest")),
     ];
     if (review) values.push(csvCell(rankNote(row)));
     lines.push(values.join(","));
