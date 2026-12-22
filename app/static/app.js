@@ -1,0 +1,1430 @@
+const state = {
+  source: "empty",
+  sites: [],
+  annotations: {},
+  weights: null,
+  defaultWeights: null,
+  tags: [],
+  selected: null,
+  drafts: {},
+  saveTimer: null,
+  section: "golden",
+  golden: null,
+  goldenView: "golden",
+  goldenSelected: null,
+  poll: null,
+  map: null,
+  mapLayer: null,
+  layer: "normal",
+  overlay: null,
+  box: null,
+  boxedId: null,
+  photoPoll: null,
+  zoomPanes: [],
+  zoomIndex: 0,
+  zoomDrag: null,
+  openPhase: null,
+  phenology: null,
+  flagCount: 0,
+};
+
+const rankList = document.getElementById("rank-list");
+const spinList = document.getElementById("spin-list");
+const detail = document.getElementById("detail");
+const sliders = document.getElementById("sliders");
+const calibration = document.getElementById("calibration");
+const statusEl = document.getElementById("save-status");
+const crumbCurrent = document.getElementById("crumb-current");
+const goldenList = document.getElementById("golden-list");
+const goldenLoading = document.getElementById("golden-loading");
+const goldenResults = document.getElementById("golden-results");
+const goldenPhase = document.getElementById("golden-phase");
+const goldenCount = document.getElementById("golden-count");
+const goldenBar = document.getElementById("golden-bar");
+const goldenSummary = document.getElementById("golden-summary");
+const SECTION_LABEL = {
+  golden: "Golden",
+  ranking: "Ranking",
+  site: "Site",
+  weights: "Weights",
+  methods: "Methods",
+  about: "About",
+};
+
+document.querySelectorAll("[data-section]").forEach((button) => {
+  button.addEventListener("click", () => showSection(button.dataset.section));
+});
+
+function showSection(name) {
+  state.section = name;
+  document.querySelectorAll("[data-section]").forEach((button) => {
+    const on = button.dataset.section === name;
+    button.classList.toggle("active", on);
+    if (on) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  for (const id of Object.keys(SECTION_LABEL)) {
+    document.getElementById("panel-" + id).hidden = id !== name;
+  }
+  updateCrumb();
+  if (name === "golden" && state.map) {
+    requestAnimationFrame(() => state.map.invalidateSize());
+  }
+}
+
+function updateCrumb() {
+  const label = SECTION_LABEL[state.section];
+  const site = state.sites.find((item) => item.id === state.selected);
+  crumbCurrent.textContent = state.section === "site" && site ? `${label} / ${site.site} ${site.year}` : label;
+}
+
+document.getElementById("reset-weights").addEventListener("click", () => {
+  if (!state.defaultWeights) return;
+  state.weights = structuredClone(state.defaultWeights);
+  renderSliders();
+  scheduleSaveWeights();
+});
+document.getElementById("golden-run").addEventListener("click", runGolden);
+document.getElementById("golden-download").addEventListener("click", () => downloadSites(visibleGoldenSites(), "golden-sites.csv"));
+document.getElementById("show-golden").addEventListener("click", () => setGoldenView("golden"));
+document.getElementById("show-passed").addEventListener("click", () => setGoldenView("passed"));
+document.getElementById("import-files").addEventListener("change", importFiles);
+document.getElementById("export-sites").addEventListener("click", () => downloadSites(state.sites, "sites.csv"));
+document.getElementById("measure-photos").addEventListener("click", measurePhotos);
+document.getElementById("zoom-gallery").addEventListener("wheel", (event) => {
+  const pane = paneFromEvent(event);
+  if (!pane) return;
+  event.preventDefault();
+  selectPane(pane.index);
+  setZoom(pane.scale * (event.deltaY < 0 ? 1.1 : 0.9));
+}, { passive: false });
+document.getElementById("zoom-gallery").addEventListener("pointerdown", (event) => {
+  const pane = paneFromEvent(event);
+  if (!pane) return;
+  selectPane(pane.index);
+  state.zoomDrag = { index: pane.index, x: event.clientX, y: event.clientY, left: pane.x, top: pane.y };
+});
+document.getElementById("zoom-gallery").addEventListener("pointermove", (event) => {
+  if (!state.zoomDrag) return;
+  const pane = state.zoomPanes[state.zoomDrag.index];
+  if (!pane) return;
+  pane.x = state.zoomDrag.left + (event.clientX - state.zoomDrag.x);
+  pane.y = state.zoomDrag.top + (event.clientY - state.zoomDrag.y);
+  paintZoom(pane);
+});
+document.getElementById("zoom-gallery").addEventListener("pointerup", () => {
+  state.zoomDrag = null;
+});
+document.querySelectorAll(".layer").forEach((button) => {
+  button.addEventListener("mouseenter", () => showLayerNote(button.dataset.layer, false));
+  button.addEventListener("mouseleave", () => showLayerNote(state.layer, false));
+  button.addEventListener("focus", () => showLayerNote(button.dataset.layer, false));
+  button.addEventListener("blur", () => showLayerNote(state.layer, false));
+  button.addEventListener("click", () => selectLayer(button.dataset.layer));
+});
+
+async function load() {
+  const response = await fetch("/api/state");
+  if (!response.ok) {
+    statusEl.textContent = "The page data could not be loaded.";
+    return;
+  }
+  const payload = await response.json();
+  state.source = payload.source;
+  state.sites = payload.sites || [];
+  state.annotations = payload.annotations || {};
+  state.weights = payload.weights;
+  state.defaultWeights = payload.defaults ? structuredClone(payload.defaults) : null;
+  state.tags = payload.tags || [];
+  if (!state.sites.some((site) => site.id === state.selected)) {
+    state.selected = state.sites[0] ? state.sites[0].id : null;
+  }
+  renderSliders();
+  render();
+}
+
+function rankedRows() {
+  const rows = state.sites.map((site) => Object.assign({}, site, {
+    note: (state.annotations[site.id] || {}).note || "",
+  }));
+  rows.sort((a, b) => (b.rank_score ?? -Infinity) - (a.rank_score ?? -Infinity) || a.site.localeCompare(b.site) || a.year - b.year);
+  const ranked = [];
+  const spin = [];
+  for (const row of rows) {
+    if (row.spin_up === true) spin.push(row);
+    else ranked.push(row);
+  }
+  ranked.forEach((row, index) => {
+    row.rank = index + 1;
+  });
+  return { ranked, spin };
+}
+
+function render() {
+  if (state.source !== "golden") {
+    calibration.replaceChildren();
+    const text = document.createElement("p");
+    text.textContent = "Save a golden-site file on the Golden tab. Ranking and Site use that file.";
+    calibration.append(text);
+    rankList.replaceChildren();
+    spinList.replaceChildren();
+    renderDetail(null);
+    updateCrumb();
+    return;
+  }
+  const { ranked, spin } = rankedRows();
+  calibration.replaceChildren();
+  const text = document.createElement("p");
+  const unchecked = state.sites.filter((site) => site.spin_up === null).length;
+  text.textContent = unchecked
+    ? `${ranked.length} sites in the rank, best first. ${spin.length} have a green-up date of day 1 and sit below the rank. ${unchecked} still have no GVF series, so spin-up was not checked.`
+    : `${ranked.length} sites in the rank, best first. ${spin.length} have a green-up date of day 1 and sit below the rank.`;
+  calibration.append(text);
+  rankList.replaceChildren(...ranked.map((row) => siteRow(row)));
+  spinList.replaceChildren(...spin.map((row) => spinRow(row)));
+  const selected = [...ranked, ...spin].find((row) => row.id === state.selected);
+  renderDetail(selected || null);
+  updateCrumb();
+}
+
+function siteRow(row) {
+  const tr = document.createElement("tr");
+  tr.className = "site-row" + (row.id === state.selected ? " is-selected" : "");
+  tr.tabIndex = 0;
+  const select = () => {
+    state.selected = row.id;
+    showSection("site");
+    render();
+  };
+  tr.addEventListener("click", select);
+  tr.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      select();
+    }
+  });
+  tr.append(
+    cell(String(row.rank)),
+    cell(row.site),
+    cell(String(row.year)),
+    cell(vegLabel(row.site)),
+    numCellText(row.blur === null || row.blur === undefined ? "—" : String(row.blur)),
+    numCellText(formatPercent(row.mask_fraction)),
+    cell(spinLabel(row)),
+  );
+  return tr;
+}
+
+function spinRow(row) {
+  const tr = document.createElement("tr");
+  tr.className = "site-row" + (row.id === state.selected ? " is-selected" : "");
+  tr.tabIndex = 0;
+  const select = () => {
+    state.selected = row.id;
+    showSection("site");
+    render();
+  };
+  tr.addEventListener("click", select);
+  tr.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      select();
+    }
+  });
+  tr.append(
+    cell(row.site),
+    cell(String(row.year)),
+    cell(vegLabel(row.site)),
+    cell("yes"),
+  );
+  return tr;
+}
+
+function spinLabel(row) {
+  if (row.spin_up === true) return "yes";
+  if (row.spin_up === false) return "no";
+  return "not checked";
+}
+
+const VEG_NAMES = {
+  AG: "Agriculture",
+  DB: "Deciduous broadleaf",
+  DN: "Deciduous needleleaf",
+  EB: "Evergreen broadleaf",
+  EN: "Evergreen needleleaf",
+  GR: "Grassland",
+  MX: "Mixed vegetation",
+  NV: "Non-vegetated",
+  RF: "Reference panel",
+  SH: "Shrub",
+  TN: "Tundra",
+  UN: "Understory",
+  WL: "Wetland",
+  WT: "Wetland",
+  XX: "Unspecified",
+};
+
+function vegLabel(site) {
+  const parts = String(site || "").split("_");
+  if (parts.length < 3) return "—";
+  const code = parts[parts.length - 2];
+  return VEG_NAMES[code] || code;
+}
+
+function renderDetail(row) {
+  detail.replaceChildren();
+  const siteHead = document.getElementById("site-head");
+  const siteTop = document.getElementById("site-top");
+  const notes = document.getElementById("site-notes");
+  siteHead.replaceChildren();
+  notes.replaceChildren();
+  clearPhotos();
+  state.phenology = null;
+  if (!row) {
+    siteTop.hidden = true;
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = state.source === "golden"
+      ? "Select a camera-year from the ranking."
+      : "Import a site file on Ranking.";
+    detail.append(empty);
+    return;
+  }
+  siteTop.hidden = false;
+  notes.append(noteEditor(row));
+  const head = document.createElement("div");
+  head.className = "detail-head";
+  const titles = document.createElement("div");
+  const h = document.createElement("h2");
+  h.textContent = row.rank ? `${row.rank}. ${row.site} ${row.year}` : `${row.site} ${row.year}`;
+  const meta = document.createElement("p");
+  meta.className = "meta";
+  meta.textContent = `${formatCoord(row.lat)}, ${formatCoord(row.lon)}`;
+  titles.append(h, meta);
+  const veg = document.createElement("p");
+  veg.className = "score-lg";
+  veg.textContent = vegLabel(row.site);
+  head.append(titles, veg);
+  siteHead.append(head);
+
+  const spin = document.createElement("p");
+  spin.className = "metric";
+  spin.textContent = row.spin_up === true
+    ? "Spin-up. The satellite green-up fit is day 1, so this camera is out of the rank."
+    : row.spin_up === false
+      ? "Not a spin-up. The satellite green-up fit is after day 1."
+      : "Spin-up was not checked. This camera-year has no GVF series.";
+  siteHead.append(spin);
+
+  const curves = document.createElement("div");
+  curves.id = "site-curves";
+  curves.className = "site-curves";
+  const waiting = document.createElement("p");
+  waiting.className = "hint";
+  waiting.textContent = row.phases ? "Loading the GCC and NDVI curves." : "Measure photos on Ranking to draw the curves and pull the phase photos.";
+  curves.append(waiting);
+  detail.append(curves);
+  if (row.photo_error) {
+    const missing = document.createElement("p");
+    missing.className = "hint";
+    missing.textContent = row.photo_error;
+    detail.append(missing);
+  }
+  loadPhenology(row);
+
+  const scroll = document.createElement("div");
+  scroll.className = "table-scroll";
+  const table = document.createElement("table");
+  const headRow = document.createElement("tr");
+  for (const label of ["Measure", "Value"]) {
+    const th = document.createElement("th");
+    th.textContent = label;
+    headRow.append(th);
+  }
+  table.append(headRow);
+  const measures = [
+    ["NDVI CV", formatCv(row.cv_ndvi)],
+    ["Water %", formatPercent(row.water_pct)],
+    ["Urban %", formatPercent(row.urban_pct)],
+    ["Blur", row.blur === null || row.blur === undefined ? "—" : String(row.blur)],
+    ["Blur compared with the same phase", row.blur_rel === null || row.blur_rel === undefined ? "—" : String(row.blur_rel)],
+    ["Mask %", formatPercent(row.mask_fraction)],
+    ["Canopy blobs", row.blobs === null || row.blobs === undefined ? "—" : String(row.blobs)],
+    ["Distance estimate", row.distance || "not measured"],
+    ["Spin-up", spinLabel(row)],
+  ];
+  for (const [label, value] of measures) {
+    const tr = document.createElement("tr");
+    tr.append(cell(label), cell(value));
+    table.append(tr);
+  }
+  scroll.append(table);
+  detail.append(scroll);
+}
+
+const REVIEW_GROUPS = [
+  {
+    key: "angle",
+    label: "Angle",
+    prompt: "Which way is the camera looking?",
+    layout: "quad",
+    options: [
+      ["top to down", "More top to down"],
+      ["down to top", "Down to top"],
+      ["side", "Side"],
+      ["across", "Across"],
+    ],
+  },
+  {
+    key: "distance",
+    label: "Distance",
+    prompt: "How far is the canopy?",
+    layout: "pair",
+    options: [
+      ["farther", "Farther (many crowns)"],
+      ["too close", "Too close (few big crowns)"],
+    ],
+  },
+  {
+    key: "clarity",
+    label: "Image clarity",
+    prompt: "How clear is the photo?",
+    layout: "pair",
+    options: [
+      ["sharp", "Sharp"],
+      ["blurry", "Blurry"],
+    ],
+  },
+  {
+    key: "stability",
+    label: "Camera stability",
+    prompt: "Did the camera stay in place?",
+    layout: "pair",
+    options: [
+      ["fixed", "Fixed view"],
+      ["moved", "Moved or rotated"],
+    ],
+  },
+];
+
+function reviewState(siteId) {
+  const saved = state.annotations[siteId] || {};
+  return {
+    tags: saved.tags || [],
+    note: state.drafts[siteId] !== undefined ? state.drafts[siteId] : saved.note || "",
+    angle: saved.angle || null,
+    distance: saved.distance || null,
+    clarity: saved.clarity || null,
+    stability: saved.stability || null,
+  };
+}
+
+function noteEditor(row) {
+  const wrap = document.createElement("div");
+  const title = document.createElement("h3");
+  title.textContent = "Review";
+  const hint = document.createElement("p");
+  hint.className = "hint review-hint";
+  hint.textContent = "Click one choice in each group. Click the same choice again to clear it.";
+  wrap.append(title, hint);
+  const current = reviewState(row.id);
+  for (const group of REVIEW_GROUPS) {
+    const block = document.createElement("div");
+    block.className = "review-group";
+    const label = document.createElement("p");
+    label.className = "review-label";
+    label.id = `review-${group.key}`;
+    label.textContent = group.label;
+    const prompt = document.createElement("p");
+    prompt.className = "review-prompt";
+    prompt.id = `review-${group.key}-prompt`;
+    prompt.textContent = group.prompt;
+    const toggles = document.createElement("div");
+    toggles.className = "toggles " + group.layout;
+    toggles.setAttribute("role", "group");
+    toggles.setAttribute("aria-labelledby", `${label.id} ${prompt.id}`);
+    for (const [value, text] of group.options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "toggle" + (current[group.key] === value ? " on" : "");
+      button.dataset.group = group.key;
+      button.dataset.value = value;
+      button.setAttribute("aria-pressed", current[group.key] === value ? "true" : "false");
+      button.textContent = text;
+      button.addEventListener("click", () => {
+        const next = reviewState(row.id);
+        next[group.key] = next[group.key] === value ? null : value;
+        state.annotations[row.id] = next;
+        markReviewToggles(wrap, next);
+        saveAnnotation(row.id);
+      });
+      toggles.append(button);
+    }
+    block.append(label, prompt, toggles);
+    wrap.append(block);
+  }
+  const noteLabel = document.createElement("label");
+  noteLabel.className = "review-label";
+  noteLabel.htmlFor = "review-note";
+  noteLabel.textContent = "Note";
+  const area = document.createElement("textarea");
+  area.id = "review-note";
+  area.value = current.note;
+  area.addEventListener("input", () => {
+    state.drafts[row.id] = area.value;
+  });
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "save-note primary";
+  save.textContent = "Save note";
+  save.addEventListener("click", () => {
+    const next = reviewState(row.id);
+    next.note = area.value;
+    state.annotations[row.id] = next;
+    delete state.drafts[row.id];
+    saveAnnotation(row.id);
+  });
+  const status = document.createElement("p");
+  status.id = "review-status";
+  status.className = "hint review-status";
+  wrap.append(noteLabel, area, save, status);
+  return wrap;
+}
+
+function markReviewToggles(wrap, current) {
+  wrap.querySelectorAll(".toggle").forEach((button) => {
+    const on = current[button.dataset.group] === button.dataset.value;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
+function renderSliders() {
+  sliders.replaceChildren();
+  if (!state.weights) return;
+  const traits = state.weights.traits;
+  let lastGroup = "";
+  for (const [key, spec] of Object.entries(traits)) {
+    if (spec.group !== lastGroup) {
+      lastGroup = spec.group;
+      const label = document.createElement("p");
+      label.className = "group-label";
+      label.textContent = spec.group === "measured" ? "Measured on the photos" : "From the notes";
+      sliders.append(label);
+    }
+    const block = document.createElement("div");
+    block.className = "slider";
+    const label = document.createElement("label");
+    const name = document.createElement("span");
+    name.textContent = spec.label;
+    const value = document.createElement("span");
+    value.textContent = spec.kind === "bonus" ? `+${spec.max_points}` : String(spec.max_points);
+    label.append(name, value);
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = "0";
+    input.max = "20";
+    input.step = "1";
+    input.value = String(spec.max_points);
+    input.disabled = spec.kind === "flag";
+    input.addEventListener("input", () => {
+      spec.max_points = Number(input.value);
+      value.textContent = spec.kind === "bonus" ? `+${spec.max_points}` : String(spec.max_points);
+      scheduleSaveWeights();
+    });
+    block.append(label, input);
+    sliders.append(block);
+  }
+}
+
+function cell(text) {
+  const td = document.createElement("td");
+  td.textContent = text;
+  return td;
+}
+
+function numCellText(text) {
+  const td = document.createElement("td");
+  td.className = "num";
+  td.textContent = text;
+  return td;
+}
+
+function formatCv(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  return Number(value).toFixed(3);
+}
+
+function formatPercent(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  return (Number(value) * 100).toFixed(1);
+}
+
+function formatCoord(value) {
+  if (value === null || value === undefined) return "—";
+  return Number(value).toFixed(4);
+}
+
+function scheduleSaveWeights() {
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(saveWeights, 300);
+}
+
+async function saveWeights() {
+  statusEl.textContent = "Saving weights…";
+  const response = await fetch("/api/weights", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(state.weights),
+  });
+  statusEl.textContent = response.ok ? "Weights saved." : "Weights could not be saved.";
+}
+
+let reviewSave = Promise.resolve();
+
+function saveAnnotation(siteId) {
+  reviewSave = reviewSave.then(() => writeAnnotation(siteId), () => writeAnnotation(siteId));
+  return reviewSave;
+}
+
+async function writeAnnotation(siteId) {
+  const status = document.getElementById("review-status");
+  statusEl.textContent = "Saving review…";
+  if (status) status.textContent = "Saving review…";
+  const response = await fetch(`/api/annotations/${encodeURIComponent(siteId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(state.annotations[siteId]),
+  });
+  const message = response.ok ? "Review saved." : "Review could not be saved.";
+  statusEl.textContent = message;
+  if (status) status.textContent = message;
+}
+
+function setGoldenView(view) {
+  state.goldenView = view;
+  document.getElementById("show-golden").className = view === "golden" ? "primary" : "secondary";
+  document.getElementById("show-passed").className = view === "passed" ? "primary" : "secondary";
+  renderGolden();
+}
+
+function visibleGoldenSites() {
+  const sites = (state.golden && state.golden.sites) || [];
+  if (state.goldenView === "passed") return sites.filter((site) => site.passed);
+  return sites.filter((site) => site.golden);
+}
+
+function renderGolden() {
+  if (!state.golden) {
+    goldenResults.hidden = true;
+    return;
+  }
+  const allSites = state.golden.sites || [];
+  const years = [...new Set(allSites.map((site) => site.year))].sort();
+  goldenSummary.textContent = years.map((year) => {
+    const rows = allSites.filter((site) => site.year === year);
+    const both = rows.filter((site) => site.passed).length;
+    const golden = rows.filter((site) => site.golden).length;
+    return `${year}: ${rows.length} cameras with NDVI, ${both} passed both screens, ${golden} golden.`;
+  }).join(" ");
+  renderBreakdown(allSites);
+  const sites = visibleGoldenSites();
+  goldenList.replaceChildren(...sites.map((site) => goldenRow(site)));
+  goldenResults.hidden = false;
+  renderMap(sites);
+  showToolkit();
+}
+
+const CV_MAX = 0.2;
+const COVER_MAX = 0.1;
+const BOX_RADIUS_M = 2000;
+
+function renderBreakdown(sites) {
+  const host = document.getElementById("golden-breakdown");
+  host.replaceChildren();
+  const years = [...new Set(sites.map((site) => site.year))].sort();
+  years.forEach((year) => host.append(breakdownYear(sites.filter((site) => site.year === year), year)));
+}
+
+function breakdownYear(sites, year) {
+  const block = document.createElement("section");
+  const num = (site, key) => (typeof site[key] === "number" ? site[key] : null);
+  const measured = sites.filter((site) => num(site, "cv_ndvi") !== null && num(site, "water_pct") !== null && num(site, "nonveg_pct") !== null);
+  const water = measured.filter((site) => site.water_pct >= COVER_MAX).length;
+  const urban = measured.filter((site) => site.urban_pct >= COVER_MAX).length;
+  const bare = measured.filter((site) => site.bare_pct >= COVER_MAX).length;
+  const nonveg = measured.filter((site) => site.nonveg_pct >= COVER_MAX).length;
+  const cv = measured.filter((site) => site.cv_ndvi >= CV_MAX).length;
+  const gcc = sites.filter((site) => num(site, "divergence") !== null).length;
+  const noSatellite = sites.length - measured.length;
+
+  const heading = document.createElement("p");
+  heading.textContent = `${year}`;
+  const table = document.createElement("table");
+  const head = document.createElement("tr");
+  ["Check", "Cameras", "What failed"].forEach((label, index) => {
+    const cell = document.createElement("th");
+    if (index === 1) cell.className = "num";
+    cell.textContent = label;
+    head.append(cell);
+  });
+  const thead = document.createElement("thead");
+  thead.append(head);
+  const body = document.createElement("tbody");
+  [
+    ["NDVI CV 0.2 or higher", cv, "Summer greenness inside the box is uneven."],
+    ["Water 10% or more", water, "ESA WorldCover water inside the box."],
+    ["Urban 10% or more", urban, "ESA WorldCover built-up land inside the box."],
+    ["Bare ground 10% or more", bare, "ESA WorldCover bare ground. Added to urban for the screen."],
+    ["Urban + bare 10% or more", nonveg, "The non-vegetated fraction the screen actually uses."],
+    ["No Earth Engine measurement", noSatellite, "The summer satellite box returned no NDVI."],
+    ["No GCC score", sites.length - gcc, "NDVI and GCC could not be compared for that year."],
+  ].forEach(([check, count, why]) => {
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = check;
+    const value = document.createElement("td");
+    value.className = "num";
+    value.textContent = String(count);
+    const reason = document.createElement("td");
+    reason.textContent = why;
+    row.append(name, value, reason);
+    body.append(row);
+  });
+  table.append(thead, body);
+  block.append(heading, table);
+  return block;
+}
+
+function goldenRow(site) {
+  const tr = document.createElement("tr");
+  tr.className = site.id === state.goldenSelected ? "is-selected" : "";
+  tr.tabIndex = 0;
+  const select = () => {
+    state.goldenSelected = site.id;
+    renderGolden();
+  };
+  tr.addEventListener("click", select);
+  tr.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      select();
+    }
+  });
+  tr.append(
+    cell(site.site),
+    cell(String(site.year)),
+    numCellText(formatCoord(site.lat)),
+    numCellText(formatCoord(site.lon)),
+    numCellText(formatCv(site.cv_ndvi)),
+    numCellText(formatPercent(site.water_pct)),
+    numCellText(formatPercent(site.urban_pct)),
+    numCellText(formatCv(site.divergence)),
+    cell(site.golden ? "yes" : "no"),
+  );
+  return tr;
+}
+
+function markerColor(site) {
+  if (site.same_place) return "#1f5fa8";
+  if (site.golden) return "#0a1f3d";
+  return "#b4701c";
+}
+
+function renderMap(sites) {
+  const host = document.getElementById("golden-map");
+  if (typeof L === "undefined") {
+    host.textContent = "The map library did not load.";
+    return;
+  }
+  if (!state.map) {
+    state.map = L.map(host, { preferCanvas: true });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 18,
+    }).addTo(state.map);
+    state.mapLayer = L.layerGroup().addTo(state.map);
+  }
+  const key = sites.map((site) => site.id).join("\n");
+  const refit = state.mapKey !== key;
+  state.mapKey = key;
+  state.mapLayer.clearLayers();
+  const points = sites.filter((site) => site.lat !== null && site.lon !== null);
+  for (const site of points) {
+    const color = markerColor(site);
+    const marker = L.circleMarker([site.lat, site.lon], {
+      radius: site.id === state.goldenSelected ? 8 : 5,
+      color,
+      fillColor: color,
+      fillOpacity: 0.9,
+      weight: site.id === state.goldenSelected ? 2 : 1,
+    });
+    marker.bindPopup(popupText(site));
+    marker.on("click", () => {
+      state.goldenSelected = site.id;
+      renderGolden();
+    });
+    if (site.id === state.goldenSelected && !refit) marker.openPopup();
+    state.mapLayer.addLayer(marker);
+  }
+  if (refit && points.length && !state.goldenSelected) {
+    state.map.fitBounds(points.map((site) => [site.lat, site.lon]), { padding: [24, 24] });
+  }
+  requestAnimationFrame(() => state.map.invalidateSize());
+}
+
+function popupText(site) {
+  const lines = [
+    site.site,
+    `Year: ${site.year}`,
+    `Divergence: ${formatCv(site.divergence)}`,
+    `NDVI CV: ${formatCv(site.cv_ndvi)}`,
+    `Water %: ${formatPercent(site.water_pct)}`,
+    `Urban %: ${formatPercent(site.urban_pct)}`,
+    `Golden: ${site.golden ? "yes" : "no"}`,
+  ];
+  return lines.map(escapeHtml).join("<br>");
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;",
+  }[ch]));
+}
+
+function showLoading(payload) {
+  goldenLoading.hidden = false;
+  const cached = payload.cached && payload.cached.length
+    ? ` Loaded ${payload.cached.join(", ")} from the saved file.`
+    : "";
+  goldenPhase.textContent = `${payload.message || "Running."}${cached}`;
+  const total = Number(payload.total) || 0;
+  const done = Number(payload.done) || 0;
+  goldenBar.style.width = total ? `${Math.round((100 * done) / total)}%` : "0%";
+  goldenCount.textContent = total ? `${done} of ${total}` : "";
+}
+
+function selectedYears() {
+  return [...document.querySelectorAll("input[name='golden-year']:checked")].map((box) => Number(box.value));
+}
+
+async function runGolden() {
+  const years = selectedYears();
+  if (!years.length) {
+    goldenLoading.hidden = false;
+    goldenPhase.textContent = "Choose at least one year.";
+    goldenBar.style.width = "0%";
+    goldenCount.textContent = "";
+    return;
+  }
+  const response = await fetch("/api/golden/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ years }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok && response.status !== 409) {
+    goldenLoading.hidden = false;
+    goldenPhase.textContent = payload.detail || "The run could not start.";
+    goldenBar.style.width = "0%";
+    goldenCount.textContent = "";
+    return;
+  }
+  if (!payload.running && payload.phase === "done") {
+    showLoading(payload);
+    await loadGoldenYears(payload.years || years);
+    goldenLoading.hidden = true;
+    return;
+  }
+  goldenResults.hidden = true;
+  showLoading(payload);
+  pollGolden();
+}
+
+function pollGolden() {
+  clearTimeout(state.poll);
+  const tick = async () => {
+    const response = await fetch("/api/golden/status");
+    if (!response.ok) return;
+    const payload = await response.json();
+    showLoading(payload);
+    if (payload.running) {
+      state.poll = setTimeout(tick, 1500);
+      return;
+    }
+    if (payload.phase === "error") {
+      goldenPhase.textContent = payload.message || "The run stopped.";
+      return;
+    }
+    goldenLoading.hidden = payload.phase !== "done";
+    if (payload.phase === "done") {
+      const years = payload.years && payload.years.length ? payload.years : payload.available;
+      await loadGoldenYears(years || []);
+      goldenLoading.hidden = true;
+    }
+  };
+  state.poll = setTimeout(tick, 400);
+}
+
+async function loadGoldenYears(years) {
+  const loaded = [];
+  for (const year of years) {
+    const response = await fetch(`/api/golden/results?year=${year}`);
+    if (!response.ok) continue;
+    const payload = await response.json();
+    loaded.push(payload);
+  }
+  const loadedYears = new Set(loaded.map((payload) => String(payload.year)));
+  document.querySelectorAll("input[name='golden-year']").forEach((box) => {
+    box.checked = loadedYears.has(box.value);
+  });
+  if (!loaded.length) {
+    state.golden = null;
+    goldenResults.hidden = true;
+    return;
+  }
+  const sites = loaded.flatMap((payload) => payload.sites || []);
+  const counts = loaded.reduce((sum, payload) => {
+    const item = payload.counts || {};
+    sum.with_year += item.with_year || 0;
+    sum.both_passed += item.both_passed || 0;
+    sum.golden += item.golden || 0;
+    return sum;
+  }, { with_year: 0, both_passed: 0, golden: 0 });
+  state.golden = {
+    year: loaded.map((payload) => payload.year).join(", "),
+    counts,
+    sites,
+  };
+  state.goldenSelected = null;
+  state.layer = "normal";
+  renderGolden();
+}
+
+const LAYER_NOTES = {
+  normal: "Normal is the plain map. Pins are the cameras. Nothing measured is drawn on top.",
+  water: "Water is ESA WorldCover class 80, drawn from Google Earth Engine. It is a 2020–2021 map, not a photo from this year. Blue pixels inside the rectangle are water. A camera fails when water is 10% or more of that box.",
+  urban: "Urban is ESA WorldCover class 50, built-up land, also from Google Earth Engine. Amber pixels inside the rectangle are built-up. With bare ground, this is the non-vegetated fraction. A camera fails when that fraction is 10% or more.",
+  ndvi: "NDVI CV is summer Sentinel-2 greenness inside the rectangle, from Google Earth Engine. Darker green is higher NDVI. CV is how uneven that greenness is, and a camera fails when CV is 0.2 or higher. The color is the NDVI itself. The CV is the number in the table.",
+  divergence: "Divergence is how far the camera NDVI curve sits from the GCC curve for that year. Lower means the two curves agree. It is one number for the camera, not a color on the map.",
+};
+
+function showLayerNote(layer, persist) {
+  document.getElementById("layer-note").textContent = LAYER_NOTES[layer] || "";
+  if (!persist) return;
+  state.layer = layer;
+}
+
+function selectLayer(layer) {
+  state.layer = layer;
+  document.querySelectorAll(".layer").forEach((button) => {
+    button.className = "layer " + (button.dataset.layer === layer ? "primary" : "secondary");
+  });
+  showLayerNote(layer, true);
+  applyLayer();
+}
+
+function showToolkit() {
+  const toolkit = document.getElementById("toolkit");
+  const site = state.golden && (state.golden.sites || []).find((item) => item.id === state.goldenSelected);
+  toolkit.hidden = !site;
+  if (!site) {
+    if (state.overlay && state.map) state.map.removeLayer(state.overlay);
+    state.overlay = null;
+    showCheckBox(null);
+    return;
+  }
+  document.querySelectorAll(".layer").forEach((button) => {
+    button.className = "layer " + (button.dataset.layer === state.layer ? "primary" : "secondary");
+  });
+  showLayerNote(state.layer, true);
+  showCheckBox(site);
+  applyLayer();
+}
+
+function checkBounds(lat, lon) {
+  const dLat = BOX_RADIUS_M / 111320;
+  const dLon = BOX_RADIUS_M / (111320 * Math.cos(lat * Math.PI / 180));
+  return [[lat - dLat, lon - dLon], [lat + dLat, lon + dLon]];
+}
+
+function showCheckBox(site) {
+  if (!state.map) return;
+  if (state.box) {
+    state.map.removeLayer(state.box);
+    state.box = null;
+  }
+  if (!site || site.lat === null || site.lon === null) {
+    state.boxedId = null;
+    return;
+  }
+  const bounds = checkBounds(site.lat, site.lon);
+  state.box = L.rectangle(bounds, {
+    color: "#0a1f3d",
+    weight: 2,
+    fillColor: "#1f5fa8",
+    fillOpacity: 0.12,
+    interactive: false,
+  }).addTo(state.map);
+  if (state.boxedId !== site.id) {
+    state.boxedId = site.id;
+    state.map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+  }
+}
+
+async function applyLayer() {
+  const status = document.getElementById("layer-status");
+  if (state.overlay) {
+    state.map.removeLayer(state.overlay);
+    state.overlay = null;
+  }
+  const site = (state.golden && state.golden.sites || []).find((item) => item.id === state.goldenSelected);
+  if (!site || !state.map) return;
+  if (state.layer === "normal") {
+    status.textContent = "";
+    return;
+  }
+  if (state.layer === "divergence") {
+    status.textContent = `${site.site} ${site.year}: divergence ${formatCv(site.divergence)}.`;
+    return;
+  }
+  status.textContent = "Loading the satellite layer…";
+  const response = await fetch(`/api/golden/layers?lat=${site.lat}&lon=${site.lon}&year=${site.year}`);
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    status.textContent = payload.detail || "The layer could not be drawn.";
+    return;
+  }
+  const url = payload[state.layer === "ndvi" ? "ndvi" : state.layer];
+  if (!url) {
+    status.textContent = "This layer has no tiles.";
+    return;
+  }
+  state.overlay = L.tileLayer(url, { opacity: 0.75, maxZoom: 18 }).addTo(state.map);
+  const windowText = payload.summer_window ? ` Summer window ${payload.summer_window[0]} to ${payload.summer_window[1]}.` : "";
+  status.textContent = `Showing ${state.layer} for ${site.site} ${site.year}.${windowText}`;
+}
+
+function downloadSites(sites, filename) {
+  const header = ["site", "year", "lat", "lon", "ndvi_cv", "water_pct", "urban_pct"];
+  const lines = [header.join(",")];
+  for (const site of sites) {
+    lines.push([
+      csvCell(site.site),
+      site.year,
+      formatCoord(site.lat),
+      formatCoord(site.lon),
+      csvNumber(site.cv_ndvi, 3, 1),
+      csvNumber(site.water_pct, 1, 100),
+      csvNumber(site.urban_pct, 1, 100),
+    ].join(","));
+  }
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function csvNumber(value, digits, scale) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "";
+  return (Number(value) * scale).toFixed(digits);
+}
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\n]/.test(text) ? `"${text.replaceAll("\"", "\"\"")}"` : text;
+}
+
+async function importFiles(event) {
+  const files = [...event.target.files];
+  if (!files.length) return;
+  const sites = [];
+  try {
+    for (const file of files) {
+      const text = await file.text();
+      sites.push(...parseSiteCsv(text));
+    }
+  } catch (error) {
+    statusEl.textContent = error.message;
+    return;
+  }
+  statusEl.textContent = `Importing ${sites.length} rows…`;
+  const response = await fetch("/api/catalog", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sites }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    statusEl.textContent = payload.detail || "The file could not be imported.";
+    return;
+  }
+  const loaded = payload.loaded ? ` Loaded ${payload.loaded} from the saved file.` : "";
+  statusEl.textContent = `Imported ${payload.sites.length} sites.${loaded}`;
+  event.target.value = "";
+  await load();
+  showSection("ranking");
+}
+
+function parseSiteCsv(text) {
+  const lines = text.trim().split(/\r?\n/).filter((line) => line.trim());
+  if (lines.length < 2) return [];
+  const header = splitCsv(lines[0]).map((item) => item.trim().toLowerCase());
+  const index = (names) => header.findIndex((item) => names.includes(item));
+  const columns = {
+    site: index(["site", "site name", "name"]),
+    year: index(["year", "yr"]),
+    lat: index(["lat", "latitude"]),
+    lon: index(["lon", "long", "longitude"]),
+    ndvi_cv: index(["ndvi_cv", "ndvi cv", "cv"]),
+    water_pct: index(["water_pct", "water %", "water"]),
+    urban_pct: index(["urban_pct", "urban %", "urban"]),
+  };
+  if (Object.values(columns).some((value) => value < 0)) {
+    throw new Error("The file needs site, year, lat, lon, ndvi_cv, water_pct, and urban_pct.");
+  }
+  return lines.slice(1).map((line) => {
+    const cells = splitCsv(line);
+    const row = {};
+    for (const [key, at] of Object.entries(columns)) row[key] = cells[at];
+    return row;
+  });
+}
+
+function splitCsv(line) {
+  const cells = [];
+  let current = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === "\"" && line[i + 1] === "\"") {
+      current += "\"";
+      i += 1;
+    } else if (ch === "\"") quoted = !quoted;
+    else if (ch === "," && !quoted) {
+      cells.push(current);
+      current = "";
+    } else current += ch;
+  }
+  cells.push(current);
+  return cells;
+}
+
+async function measurePhotos() {
+  const response = await fetch("/api/photos/measure", { method: "POST" });
+  const payload = await response.json().catch(() => ({}));
+  const loading = document.getElementById("photo-loading");
+  if (!response.ok && response.status !== 409) {
+    loading.hidden = false;
+    document.getElementById("photo-phase").textContent = payload.detail || "Photos could not be measured.";
+    document.getElementById("photo-bar").style.width = "0%";
+    document.getElementById("photo-count").textContent = "";
+    return;
+  }
+  pollPhotos();
+}
+
+function showPhotoLoading(payload) {
+  const loading = document.getElementById("photo-loading");
+  loading.hidden = false;
+  document.getElementById("photo-phase").textContent = payload.message || "Measuring photos.";
+  const total = Number(payload.total) || 0;
+  const done = Number(payload.done) || 0;
+  document.getElementById("photo-bar").style.width = total ? `${Math.round((100 * done) / total)}%` : "0%";
+  document.getElementById("photo-count").textContent = total ? `${done} of ${total}` : "";
+}
+
+function pollPhotos() {
+  clearTimeout(state.photoPoll);
+  const tick = async () => {
+    const response = await fetch("/api/photos/status");
+    if (!response.ok) return;
+    const payload = await response.json();
+    showPhotoLoading(payload);
+    if (payload.running) {
+      state.photoPoll = setTimeout(tick, 1000);
+      return;
+    }
+    document.getElementById("photo-loading").hidden = payload.phase !== "error";
+    document.getElementById("photo-status").textContent = payload.phase === "done" ? payload.message : "";
+    await load();
+  };
+  state.photoPoll = setTimeout(tick, 300);
+}
+
+async function bootGolden() {
+  const response = await fetch("/api/golden/status");
+  if (!response.ok) return;
+  const payload = await response.json();
+  if (payload.running) {
+    showLoading(payload);
+    pollGolden();
+    return;
+  }
+  if (payload.available && payload.available.length) await loadGoldenYears(payload.available);
+}
+
+async function loadPhenology(row) {
+  const host = document.getElementById("site-curves");
+  if (!host) return;
+  const response = await fetch(`/api/sites/${encodeURIComponent(row.id)}/phenology`);
+  if (!response.ok || state.selected !== row.id) return;
+  const payload = await response.json();
+  state.phenology = payload;
+  state.flagCount = payload.flag_count || 0;
+  host.replaceChildren();
+  host.className = "site-curves";
+  if (!(payload.curves.gcc || []).length && !(payload.curves.ndvi || []).length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "Measure photos on Ranking to draw the curves and pull the phase photos.";
+    host.append(empty);
+    return;
+  }
+  host.append(curveBlock("GCC", payload.curves.gcc || [], payload.phases || [], "gcc"));
+  host.append(curveBlock("NDVI", payload.curves.ndvi || [], payload.phases || [], "ndvi"));
+  const why = document.createElement("p");
+  why.className = "hint";
+  const missing = (payload.phases || []).filter((item) => item.error).length;
+  why.textContent = `Distance is an estimate from the ROI mask, not a measured range. ${missing} phase photos are missing.`;
+  host.after(why);
+}
+
+function curveBlock(label, points, phases, series) {
+  const wrap = document.createElement("div");
+  const title = document.createElement("h3");
+  title.textContent = `${label} curve`;
+  wrap.append(title, drawCurve(points, phases.filter((item) => item.series === series), series));
+  return wrap;
+}
+
+function drawCurve(points, phases, series) {
+  const width = 640;
+  const height = 240;
+  const padX = 36;
+  const padTop = 28;
+  const padBottom = 48;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("class", "curve");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `${series.toUpperCase()} curve with day of year`);
+  if (!points.length) return svg;
+  const doys = points.map((point) => point.doy);
+  const values = points.map((point) => point.value);
+  const minDoy = Math.min(...doys);
+  const maxDoy = Math.max(...doys);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const x = (doy) => padX + ((doy - minDoy) / Math.max(1, maxDoy - minDoy)) * (width - padX * 2);
+  const y = (value) => height - padBottom - ((value - minVal) / Math.max(0.0001, maxVal - minVal)) * (height - padTop - padBottom);
+  const axis = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  axis.setAttribute("class", "axis");
+  axis.setAttribute("x1", String(padX));
+  axis.setAttribute("y1", String(height - padBottom));
+  axis.setAttribute("x2", String(width - padX));
+  axis.setAttribute("y2", String(height - padBottom));
+  svg.append(axis);
+  const ticks = [1, 60, 120, 180, 240, 300, 365].filter((doy) => doy >= minDoy && doy <= maxDoy);
+  if (!ticks.includes(minDoy)) ticks.unshift(minDoy);
+  if (!ticks.includes(maxDoy)) ticks.push(maxDoy);
+  for (const doy of ticks) {
+    const tick = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    tick.setAttribute("class", "axis");
+    tick.setAttribute("x1", String(x(doy)));
+    tick.setAttribute("y1", String(height - padBottom));
+    tick.setAttribute("x2", String(x(doy)));
+    tick.setAttribute("y2", String(height - padBottom + 6));
+    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    label.setAttribute("x", String(x(doy)));
+    label.setAttribute("y", String(height - padBottom + 20));
+    label.setAttribute("text-anchor", "middle");
+    label.textContent = String(doy);
+    svg.append(tick, label);
+  }
+  const axisTitle = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  axisTitle.setAttribute("x", String(width / 2));
+  axisTitle.setAttribute("y", String(height - 8));
+  axisTitle.setAttribute("text-anchor", "middle");
+  axisTitle.textContent = "Day of year";
+  svg.append(axisTitle);
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", series === "gcc" ? "#2f7a3f" : "#1f5fa8");
+  line.setAttribute("stroke-width", "2");
+  line.setAttribute("points", points.map((point) => `${x(point.doy)},${y(point.value)}`).join(" "));
+  svg.append(line);
+  for (const point of points) {
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    hit.setAttribute("class", "point");
+    hit.setAttribute("cx", String(x(point.doy)));
+    hit.setAttribute("cy", String(y(point.value)));
+    hit.setAttribute("r", "6");
+    hit.setAttribute("fill", "transparent");
+    hit.setAttribute("aria-label", `${series.toUpperCase()} day of year ${point.doy}`);
+    hit.addEventListener("click", () => openPoint(point, series));
+    svg.append(hit);
+  }
+  for (const phase of phases) {
+    if (phase.doy === null || phase.doy === undefined) continue;
+    const nearest = points.reduce((best, point) => Math.abs(point.doy - phase.doy) < Math.abs(best.doy - phase.doy) ? point : best, points[0]);
+    const mark = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    mark.setAttribute("class", "mark");
+    mark.setAttribute("cx", String(x(phase.doy)));
+    mark.setAttribute("cy", String(y(nearest.value)));
+    mark.setAttribute("r", "5");
+    mark.setAttribute("fill", "currentColor");
+    mark.setAttribute("tabindex", "0");
+    mark.setAttribute("role", "button");
+    mark.setAttribute("aria-label", `${series.toUpperCase()} ${phase.phase} day of year ${phase.doy}`);
+    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    label.setAttribute("x", String(x(phase.doy)));
+    label.setAttribute("y", String(y(nearest.value) - 8));
+    label.setAttribute("text-anchor", "middle");
+    label.textContent = `${phase.phase} ${Math.round(phase.doy)}`;
+    const open = (event) => {
+      event.stopPropagation();
+      openPoint({ doy: phase.doy, date: phase.date, value: nearest.value }, series, phase);
+    };
+    mark.addEventListener("click", open);
+    mark.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open(event);
+      }
+    });
+    svg.append(mark, label);
+  }
+  return svg;
+}
+
+function photosForPoint(point, series, phase) {
+  const phases = (state.phenology && state.phenology.phases) || [];
+  const chosen = [];
+  for (const name of ["gcc", "ndvi"]) {
+    const candidates = phases.filter((item) => item.series === name && item.doy !== null && item.doy !== undefined);
+    if (!candidates.length) continue;
+    let match = null;
+    if (phase && phase.series === name) match = phase;
+    else if (phase) match = candidates.find((item) => item.phase === phase.phase) || null;
+    if (!match) {
+      match = candidates.reduce((best, item) => Math.abs(item.doy - point.doy) < Math.abs(best.doy - point.doy) ? item : best, candidates[0]);
+    }
+    chosen.push(match);
+  }
+  if (!chosen.length && phase) chosen.push(phase);
+  return chosen;
+}
+
+function openPoint(point, series, phase) {
+  const photos = photosForPoint(point, series, phase);
+  showPhotos(photos, point, series);
+}
+
+function clearPhotos() {
+  const gallery = document.getElementById("zoom-gallery");
+  const caption = document.getElementById("zoom-caption");
+  gallery.replaceChildren();
+  const empty = document.createElement("p");
+  empty.className = "hint";
+  empty.textContent = "Click a point on a curve to open the GCC and NDVI photos for that day of the year.";
+  gallery.append(empty);
+  caption.textContent = "";
+  state.zoomPanes = [];
+  state.zoomIndex = 0;
+  state.openPhase = null;
+}
+
+function showPhotos(photos, point, series) {
+  const gallery = document.getElementById("zoom-gallery");
+  const caption = document.getElementById("zoom-caption");
+  gallery.replaceChildren();
+  state.zoomPanes = [];
+  state.zoomIndex = 0;
+  const doy = point && point.doy !== undefined ? Math.round(point.doy) : "—";
+  const date = point && point.date ? point.date : "";
+  const shown = photos
+    .filter((phase) => phase.date)
+    .map((phase) => `${phase.series.toUpperCase()} ${phase.date}`)
+    .join("; ");
+  caption.textContent = date
+    ? `Day of year ${doy} (${date}), from the ${series.toUpperCase()} curve.${shown ? ` Photos: ${shown}.` : ""}`
+    : `Day of year ${doy}, from the ${series.toUpperCase()} curve.${shown ? ` Photos: ${shown}.` : ""}`;
+  if (!photos.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "No photo is saved for this day.";
+    gallery.append(empty);
+    state.openPhase = null;
+    return;
+  }
+  photos.forEach((phase, index) => {
+    const pane = document.createElement("div");
+    pane.className = "zoom-pane" + (index === 0 ? " selected" : "");
+    pane.dataset.index = String(index);
+    const label = document.createElement("span");
+    label.className = "series-label";
+    label.textContent = phase.series.toUpperCase();
+    const stage = document.createElement("div");
+    stage.className = "zoom-stage";
+    const image = document.createElement("img");
+    image.alt = `${phase.series.toUpperCase()} ${phase.phase || ""} ${phase.date || ""}`.trim();
+    stage.append(image);
+    const note = document.createElement("p");
+    note.className = "hint";
+    if (!phase.image) {
+      note.textContent = phase.error || `No ${phase.series.toUpperCase()} photo for this day.`;
+    } else {
+      const blur = phase.blur === null || phase.blur === undefined ? "not measured" : String(phase.blur);
+      note.textContent = `${phase.phase || "Photo"} on ${phase.date || "unknown date"}, day of year ${phase.doy === null || phase.doy === undefined ? "—" : Math.round(phase.doy)}. Blur ${blur}.`;
+      image.src = `/media/${phase.image}`;
+    }
+    pane.append(label, stage, note);
+    gallery.append(pane);
+    const record = { index, pane, stage, image, phase, scale: 1, x: 0, y: 0 };
+    state.zoomPanes.push(record);
+    image.onload = () => {
+      const fit = Math.min(stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight, 1);
+      record.scale = fit || 1;
+      paintZoom(record);
+    };
+  });
+  state.openPhase = photos[0];
+}
+
+function paneFromEvent(event) {
+  const paneEl = event.target.closest(".zoom-pane");
+  if (!paneEl) return null;
+  return state.zoomPanes[Number(paneEl.dataset.index)] || null;
+}
+
+function selectPane(index) {
+  state.zoomIndex = index;
+  state.openPhase = state.zoomPanes[index] ? state.zoomPanes[index].phase : null;
+  state.zoomPanes.forEach((pane) => {
+    pane.pane.classList.toggle("selected", pane.index === index);
+  });
+}
+
+function setZoom(scale) {
+  const pane = state.zoomPanes[state.zoomIndex];
+  if (!pane) return;
+  pane.scale = Math.min(6, Math.max(0.2, scale));
+  paintZoom(pane);
+}
+
+function paintZoom(pane) {
+  const target = pane || state.zoomPanes[state.zoomIndex];
+  if (!target) return;
+  target.image.style.transform = `translate(${target.x}px, ${target.y}px) scale(${target.scale})`;
+}
+
+showSection("golden");
+load();
+bootGolden();

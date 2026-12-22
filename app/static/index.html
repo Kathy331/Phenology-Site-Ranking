@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PhenoCam site ranking</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="band">
+    <p class="section-label">Site quality //</p>
+    <h1>PhenoCam site ranking</h1>
+    <p class="lede">Golden PhenoCam sites for one or more years. Imported sites are ranked best first.</p>
+  </header>
+
+  <div class="crumb">
+    <span>PhenoCam site ranking</span>
+    <span aria-hidden="true">/</span>
+    <span id="crumb-current">Ranking</span>
+    <p id="save-status" class="status" aria-live="polite"></p>
+  </div>
+
+  <div class="shell">
+    <nav class="side" aria-label="Sections">
+      <button type="button" data-section="golden" class="active">Golden</button>
+      <button type="button" data-section="ranking">Ranking</button>
+      <button type="button" data-section="site">Site</button>
+      <button type="button" data-section="weights">Weights</button>
+      <button type="button" data-section="methods">Methods</button>
+      <button type="button" data-section="about">About</button>
+    </nav>
+
+    <main id="main">
+      <section id="panel-golden">
+        <h2>Find golden sites</h2>
+        <div class="threshold">
+          <p><strong>What the first screen checks</strong></p>
+          <p>This check keeps a camera when the summer satellite box is even. The cutoffs are:</p>
+          <ul>
+            <li>NDVI CV &lt; 0.2</li>
+            <li>water &lt; 10%</li>
+            <li>non-vegetated (urban + bare) &lt; 10%</li>
+          </ul>
+          <p>A second screen then scores how well the camera NDVI curve matches GCC. Lower divergence is stronger agreement.</p>
+          <p>A golden site passed both screens, is in the USA, and has no other passing site within 4 km.</p>
+          <p>A camera here is a PhenoCam region of interest, not a random sample. The run keeps every infrared camera whose NDVI series includes the chosen year, then measures NDVI CV, water, and urban at that camera’s latitude and longitude.</p>
+          <p>The finished 2023/2024 run is the worked example, not this year’s result. It checked 1,281 site-years. 320 passed. 46 golden site-years share 12 places, which is 40 distinct sites. Blue marks the same place.</p>
+        </div>
+
+        <div class="controls">
+          <fieldset class="years">
+            <legend>Years</legend>
+            <label><input type="checkbox" name="golden-year" value="2023"> 2023</label>
+            <label><input type="checkbox" name="golden-year" value="2024" checked> 2024</label>
+            <label><input type="checkbox" name="golden-year" value="2025"> 2025</label>
+          </fieldset>
+          <button id="golden-run" type="button" class="primary">Run</button>
+        </div>
+        <p class="hint">A run can include more than one year. Each year is checked on its own, then the rows are shown together. A year that has already finished is read from data/golden, for example data/golden/2025.json. Delete that file to run the year again. saved.json is the shorter list Ranking uses.</p>
+
+        <div id="golden-loading" class="loading" hidden>
+          <p id="golden-phase"></p>
+          <div class="progress" aria-hidden="true"><span id="golden-bar"></span></div>
+          <p id="golden-count" class="hint"></p>
+        </div>
+
+        <div id="golden-results" hidden>
+          <p id="golden-summary"></p>
+          <div id="golden-breakdown" class="breakdown"></div>
+          <div class="controls" role="group" aria-label="Which sites to show">
+            <button id="show-golden" type="button" class="primary">Golden</button>
+            <button id="show-passed" type="button" class="secondary">All passed</button>
+          </div>
+          <div id="golden-map" role="region" aria-label="Map of sites"></div>
+          <div id="toolkit" class="toolkit" hidden>
+            <p class="section-label">Layers //</p>
+            <div class="controls" role="group" aria-label="Map layers">
+              <button type="button" class="layer primary" data-layer="normal">Normal</button>
+              <button type="button" class="layer secondary" data-layer="water">Water</button>
+              <button type="button" class="layer secondary" data-layer="urban">Urban</button>
+              <button type="button" class="layer secondary" data-layer="ndvi">NDVI CV</button>
+              <button type="button" class="layer secondary" data-layer="divergence">Divergence</button>
+            </div>
+            <p id="layer-note" class="hint"></p>
+            <p id="box-note" class="hint">The rectangle is the Google Earth Engine box for the camera you click. It is the bounds of a 2 km circle, about 4 km across. NDVI CV, water, and urban are measured inside that box.</p>
+            <p id="layer-status" class="hint"></p>
+          </div>
+          <div class="legend-row">
+            <span><i class="swatch same"></i>Same place</span>
+            <span><i class="swatch golden"></i>Golden</span>
+            <span><i class="swatch cluster"></i>Passed, has a neighbor</span>
+          </div>
+          <div class="table-scroll">
+            <table class="board">
+              <thead>
+                <tr>
+                  <th>Site</th>
+                  <th>Year</th>
+                  <th class="num">Lat</th>
+                  <th class="num">Lon</th>
+                  <th class="num">NDVI CV</th>
+                  <th class="num">Water %</th>
+                  <th class="num">Urban %</th>
+                  <th class="num">Divergence</th>
+                  <th>Golden</th>
+                </tr>
+              </thead>
+              <tbody id="golden-list"></tbody>
+            </table>
+          </div>
+          <button id="golden-download" type="button" class="primary">Download this list</button>
+          <p class="hint">The file columns are site, year, lat, lon, ndvi_cv, water_pct, and urban_pct. Water and urban are percent. There is no golden column. Import that file on Ranking. More than one file can be imported.</p>
+        </div>
+      </section>
+
+      <section id="panel-ranking" hidden>
+        <div class="controls">
+          <label class="file-label">Import site files
+            <input id="import-files" type="file" accept=".csv,text/csv" multiple>
+          </label>
+          <button id="export-sites" type="button" class="secondary">Download this list</button>
+          <button id="measure-photos" type="button" class="primary">Measure photos</button>
+        </div>
+        <p class="hint">If an imported site and year already have saved photo measurements, Ranking loads those results.</p>
+        <div id="photo-loading" class="loading" hidden>
+          <p id="photo-phase"></p>
+          <div class="progress" aria-hidden="true"><span id="photo-bar"></span></div>
+          <p id="photo-count" class="hint"></p>
+        </div>
+        <p id="photo-status" class="hint"></p>
+        <div id="calibration" class="calibration"></div>
+        <p class="hint">Spin-up means the satellite green-up fit landed on day 1 (GVF SOS = 1). NOAA leaves those out of the ranking because the fit did not find a real start. The check uses that camera’s GVF series for the year.</p>
+
+        <h2>Ranked sites</h2>
+        <div class="table-scroll">
+          <table class="board">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Site</th>
+                <th>Year</th>
+                <th>Vegetation</th>
+                <th class="num">Blur</th>
+                <th class="num">Mask %</th>
+                <th>Spin-up</th>
+              </tr>
+            </thead>
+            <tbody id="rank-list"></tbody>
+          </table>
+        </div>
+        <h2>Spin-up</h2>
+        <p class="hint">These cameras stay out of the rank. The green-up date is day 1, so the season start is not trusted.</p>
+        <div class="table-scroll">
+          <table class="board">
+            <thead>
+              <tr>
+                <th>Site</th>
+                <th>Year</th>
+                <th>Vegetation</th>
+                <th>Spin-up</th>
+              </tr>
+            </thead>
+            <tbody id="spin-list"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-site" hidden>
+        <div id="site-head"></div>
+        <div id="site-top" class="site-top" hidden>
+          <div id="zoom" class="zoom">
+            <p class="section-label">Photos //</p>
+            <div id="zoom-gallery" class="zoom-gallery">
+              <p class="hint">Click a point on a curve to open the GCC and NDVI photos for that day of the year.</p>
+            </div>
+            <p id="zoom-caption" class="hint"></p>
+          </div>
+          <div id="site-notes" class="site-notes"></div>
+        </div>
+        <section id="detail" class="detail" aria-label="Site detail">
+          <p class="empty">Select a camera-year from the ranking.</p>
+        </section>
+      </section>
+
+      <section id="panel-weights" hidden>
+        <h2>Trait weights</h2>
+        <p class="hint">These sliders do not change the ranking. Spin-up sites stay off the rank.</p>
+        <div id="sliders"></div>
+        <button id="reset-weights" type="button" class="secondary">Reset weights</button>
+      </section>
+
+      <section id="panel-methods" hidden>
+        <h2>How a golden site is chosen</h2>
+        <p>The page asks PhenoCam for infrared cameras whose NDVI series includes the chosen year, then runs the two NOAA screens. A camera here is a PhenoCam region of interest.</p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Screen</th>
+                <th>What is measured</th>
+                <th>Cutoff</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Spatial</td>
+                <td>Summer Sentinel-2 NDVI coefficient of variation inside a 4 km box, plus ESA WorldCover water and non-vegetated fractions.</td>
+                <td>CV &lt; 0.2, water &lt; 10%, urban + bare &lt; 10%</td>
+              </tr>
+              <tr>
+                <td>Agreement</td>
+                <td>NDVI versus GCC for that year. Divergence adds the phenophase gap to the curve distance. Lower is closer agreement.</td>
+                <td>A score has to exist</td>
+              </tr>
+              <tr>
+                <td>Golden</td>
+                <td>Passed both screens, inside the USA, and no other passing site within 4 km.</td>
+                <td>Isolated</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Year and curves</h3>
+        <p>Each run and each ranking row is one camera and one calendar year: 2023, 2024, or 2025. The GCC and NDVI curves are the PhenoCam 3-day summaries for that year. Each point is the 90th percentile of GCC or NDVI in that 3-day window.</p>
+        <p>The four phenology dates are start of season, maturity, decline, and end of season. They come from the same NOAA curvature fit used on the GCC and NDVI curves. A curve needs at least 10 valid points in the year, and the seasonal peak has to sit away from the first and last samples. GCC dates and NDVI dates are fitted separately, so the two curves can land on different days.</p>
+
+        <h3>Summer satellite window</h3>
+        <p>The spatial screen uses a peak-summer window, not the whole year. The center day is the midpoint of that camera’s NDVI maturity and decline dates. If either date is missing, the fallback is day 196, about mid-July, north of the equator, or day 15, about mid-January, south of the equator.</p>
+        <p>The first search is 30 days before and 30 days after that center. Sentinel-2 scenes with 5% cloud or more are left out. If that window has no usable scene, the search widens once to 60 days on each side. NDVI evenness is measured on the median composite of those scenes, inside a box that is a 2 km circle around the camera, about 4 km across. Water, urban, and bare cover come from ESA WorldCover in the same box.</p>
+
+        <h3>Which photo is used</h3>
+        <p>Measure photos keeps eight RGB photos for each camera-year: one for each of the four GCC dates, and one for each of the four NDVI dates. The photo date is the calendar day of that phenology date.</p>
+        <p>The photo itself is a midday still, in the camera’s local time. The page looks for a visible-light JPEG between 09:00 and 15:00, and it prefers the frame closest to 12:00 noon. Infrared frames are skipped. A frame that is almost black is skipped. If the browse page has no usable frame, the page tries common noon times such as 11:00, 12:00, and 13:00.</p>
+        <p>If that calendar day has no usable midday photo, the page tries one day earlier, one day later, then two days earlier and two days later. The first usable midday photo in that five-day span is kept. If none is found, that phase is marked missing.</p>
+        <p>On the Site tab, a click on a curve point opens the GCC and NDVI phase photos nearest that day of the year. Those photos are the midday frames already chosen for the phenology dates. The click does not download a new photo for every point on the curve.</p>
+
+        <h3>Blur, mask, and rank</h3>
+        <p>Blur is the Laplacian variance of each kept photo. A higher number is sharper. The site blur on Ranking is the median of those photo values. Each photo is also compared with the median blur of the same curve and the same phase across the imported list.</p>
+        <p>The distance label comes from the ROI mask, not from a measured range. The page uses the mask that covers 1 July of that year, or the last mask that overlaps the year. A mask that covers at least 40% of the frame and has four or fewer canopy pieces is marked too close. A mask that covers 8% or less is marked too far. Anything else is marked fine.</p>
+        <p>After Measure photos, the rank uses NDVI CV, water, urban, blur compared within the same phase, and that distance label. A camera whose satellite green-up date is day 1 is listed as spin-up and left out of the rank. Spin-up uses the same NOAA green-up fit on that camera’s GVF series for the year. The series needs at least 10 points. If no GVF series exists, spin-up stays unchecked.</p>
+      </section>
+
+      <section id="panel-about" hidden>
+        <h2>What this page is</h2>
+        <p>The working list is the site file. Download it from Golden, or import your own file with the same columns. Until a file is imported, Ranking and Site stay empty.</p>
+        <p>The checks are the NOAA uniformity screens: a summer satellite box, then NDVI versus GCC. The page does not train a vision model.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="band footer">
+    <p>Planned scoring work beyond this page includes land cover, a view classifier, and phenology box plots. The sample scores in the ranking note are a layout sketch.</p>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
