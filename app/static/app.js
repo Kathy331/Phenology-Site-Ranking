@@ -459,6 +459,8 @@ const REVIEW_GROUPS = [
       ["deciduous", "Deciduous"],
       ["evergreen", "Evergreen"],
       ["mixed", "Mixed"],
+      ["shrub", "Shrub"],
+      ["grass", "Grass"],
     ],
   },
 ];

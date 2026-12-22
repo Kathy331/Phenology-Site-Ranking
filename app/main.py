@@ -252,7 +252,7 @@ def save_annotation(site_id: str, body: AnnotationBody) -> dict:
         "clarity": _choice(body.clarity, {"sharp", "blurry"}, "Clarity"),
         "stability": _choice(body.stability, {"fixed", "moved"}, "Camera stability"),
         "canopy": _choice(body.canopy, {"many crowns", "few crowns"}, "Canopy amount"),
-        "forest": _choice(body.forest, {"deciduous", "evergreen", "mixed"}, "Forest type"),
+        "forest": _choice(body.forest, {"deciduous", "evergreen", "mixed", "shrub", "grass"}, "Forest type"),
     }
     annotations = _read_optional(ANNOTATIONS) or {}
     previous = annotations.get(site_id) or {}
