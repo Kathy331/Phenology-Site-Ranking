@@ -104,16 +104,50 @@ def measure_site(site: dict, note) -> dict:
             note(f"{site['site']} {year}: {series} {phase}.")
             phases.append(_phase_photo(mods, site, camera, year, series, phase, computed.get(phase), folder))
 
-    distance = _distance(mods, camera, site["site"], year)
+    masks = measure_masks(site, note)
     blurs = [item["blur"] for item in phases if item.get("blur") is not None]
     return {
         "phases": phases,
         "blur": round(float(np.median(blurs)), 1) if blurs else None,
+        "mask_fraction": masks.get("mask_fraction"),
+        "blobs": masks.get("blobs"),
+        "distance": masks.get("distance"),
+        "mask_count": masks.get("mask_count"),
+        "masks": masks.get("masks") or [],
+        "photo_error": None if blurs else "No phase photo could be measured.",
+        "image": next((item["image"] for item in phases if item.get("image")), None),
+    }
+
+
+def measure_masks(site: dict, note=None) -> dict:
+    """Download every ROI mask that overlaps the site year. Does not fetch photos."""
+    blank = {
+        "mask_fraction": None,
+        "blobs": None,
+        "distance": "not measured",
+        "mask_count": None,
+        "masks": [],
+    }
+    try:
+        camera, _, _ = roi_parts(site["site"])
+        year = int(site["year"])
+        versions = _noaa()["mask_list"](camera, site["site"])
+    except Exception:
+        return blank
+    overlapping = _masks_for_year(versions, year)
+    saved = []
+    mods = _noaa()
+    for version in overlapping:
+        if note:
+            note(f"{site['site']} {year}: mask {version['maskfile']}.")
+        saved.append(_save_mask(mods, camera, version))
+    distance = _distance_from_file(camera, _mask_for_year(overlapping, year))
+    return {
         "mask_fraction": distance.get("mask_fraction"),
         "blobs": distance.get("blobs"),
         "distance": distance.get("distance"),
-        "photo_error": None if blurs else "No phase photo could be measured.",
-        "image": next((item["image"] for item in phases if item.get("image")), None),
+        "mask_count": len(overlapping),
+        "masks": saved,
     }
 
 
@@ -225,21 +259,45 @@ def _local_photo(camera: str, year: int, filename: str) -> Path | None:
     return None
 
 
-def _distance(mods, camera: str, roi_name: str, year: int) -> dict:
-    blank = {"mask_fraction": None, "blobs": None, "distance": "not measured"}
+def _save_mask(mods, camera: str, version: dict) -> dict:
+    maskfile = version["maskfile"]
+    path = MASKS / camera / maskfile
+    image = None
     try:
-        versions = mods["mask_list"](camera, roi_name)
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            mods["fetch_mask"](camera, maskfile, path)
+        preview = _mask_preview(path)
+        if preview is not None:
+            image = f"masks/{camera}/{preview.name}"
     except Exception:
-        return blank
-    version = _mask_for_year(versions, year)
+        image = None
+    return {
+        "file": maskfile,
+        "start": version["start"],
+        "end": version["end"],
+        "image": image,
+    }
+
+
+def _mask_preview(path: Path) -> Path | None:
+    preview = path.with_suffix(".png")
+    if preview.exists() and path.exists() and preview.stat().st_mtime >= path.stat().st_mtime:
+        return preview
+    mask = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if mask is None:
+        return None
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(preview), mask):
+        return None
+    return preview
+
+
+def _distance_from_file(camera: str, version: dict | None) -> dict:
+    blank = {"mask_fraction": None, "blobs": None, "distance": "not measured"}
     if version is None:
         return blank
     path = MASKS / camera / version["maskfile"]
-    if not path.exists():
-        try:
-            mods["fetch_mask"](camera, version["maskfile"], path)
-        except Exception:
-            return blank
     mask = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if mask is None:
         return blank
@@ -255,17 +313,25 @@ def _distance(mods, camera: str, roi_name: str, year: int) -> dict:
     return {"mask_fraction": round(fraction, 3), "blobs": blobs, "distance": label}
 
 
+def _masks_for_year(versions: list[dict], year: int) -> list[dict]:
+    return [
+        item
+        for item in versions
+        if item["start"] <= f"{year}-12-31" and item["end"] >= f"{year}-01-01"
+    ]
+
+
 def _mask_for_year(versions: list[dict], year: int) -> dict | None:
     mid = f"{year}-07-01"
     covering = [item for item in versions if item["start"] <= mid <= item["end"]]
     if covering:
         return covering[-1]
-    overlapping = [
-        item
-        for item in versions
-        if item["start"] <= f"{year}-12-31" and item["end"] >= f"{year}-01-01"
-    ]
+    overlapping = _masks_for_year(versions, year)
     return overlapping[-1] if overlapping else None
+
+
+def mask_image_path(image: str) -> Path:
+    return IMAGES / image
 
 
 def _points(frame, column: str) -> list[dict]:

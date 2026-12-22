@@ -45,6 +45,7 @@ class AnnotationBody(BaseModel):
     stability: str | None = None
     canopy: str | None = None
     forest: str | None = None
+    mask_quality: str | None = None
 
 
 class WeightsBody(BaseModel):
@@ -150,6 +151,14 @@ def catalog_import(body: ImportBody) -> dict:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
+@app.post("/api/catalog/golden")
+def catalog_golden(body: ImportBody) -> dict:
+    try:
+        return merge_catalog(body.sites, fractions=True)
+    except (TypeError, ValueError, KeyError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
 @app.post("/api/photos/measure")
 def photos_measure() -> dict:
     try:
@@ -182,6 +191,8 @@ def site_phenology(site_id: str) -> dict:
         "mask_fraction": site.get("mask_fraction"),
         "blobs": site.get("blobs"),
         "distance": site.get("distance"),
+        "mask_count": site.get("mask_count"),
+        "masks": site.get("masks") or [],
         "photo_error": site.get("photo_error"),
         "flags": flags,
         "flag_count": len(_flags()),
@@ -253,6 +264,7 @@ def save_annotation(site_id: str, body: AnnotationBody) -> dict:
         "stability": _choice(body.stability, {"fixed", "moved"}, "Camera stability"),
         "canopy": _choice(body.canopy, {"many crowns", "few crowns"}, "Canopy amount"),
         "forest": _choice(body.forest, {"deciduous", "evergreen", "mixed", "shrub", "grass"}, "Forest type"),
+        "mask_quality": _choice(body.mask_quality, {"good", "fair", "bad"}, "Mask quality"),
     }
     annotations = _read_optional(ANNOTATIONS) or {}
     previous = annotations.get(site_id) or {}

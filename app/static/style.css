@@ -514,6 +514,39 @@ select {
   font-family: "Source Sans 3", system-ui, sans-serif;
 }
 .curve .axis { stroke: var(--rule); stroke-width: 1; }
+.mask-box {
+  margin: 0 0 12px;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  padding: 12px;
+  background: var(--page);
+}
+.mask-gallery {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+}
+.mask-card {
+  flex: 0 0 160px;
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  background: var(--page);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  cursor: pointer;
+  text-align: left;
+}
+.mask-card.selected { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mask-card img {
+  display: block;
+  width: 100%;
+  height: 90px;
+  object-fit: contain;
+  background: var(--wash);
+}
+.mask-card span { font-size: 12px; }
 .zoom { margin: 0; min-width: 0; }
 .zoom-gallery {
   display: grid;
@@ -537,8 +570,15 @@ select {
   color: var(--ink);
   border: 1px solid var(--rule);
 }
-.zoom-stage { overflow: hidden; border: 1px solid var(--rule); width: 100%; height: 280px; background: var(--wash); cursor: grab; }
+.zoom-stage { position: relative; overflow: hidden; border: 1px solid var(--rule); width: 100%; height: 280px; background: var(--wash); cursor: grab; }
 .zoom-stage img { transform-origin: 0 0; max-width: none; display: block; }
+.zoom-stage canvas.mask-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
 #golden-map {
   height: 420px;
   border: 1px solid var(--rule);

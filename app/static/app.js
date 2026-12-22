@@ -27,6 +27,8 @@ const state = {
   openPhase: null,
   phenology: null,
   flagCount: 0,
+  masks: [],
+  maskIndex: 0,
 };
 
 const rankList = document.getElementById("rank-list");
@@ -93,6 +95,7 @@ document.getElementById("show-passed").addEventListener("click", () => setGolden
 document.getElementById("show-estimated").addEventListener("click", () => setRankView("estimated"));
 document.getElementById("show-review").addEventListener("click", () => setRankView("review"));
 document.getElementById("import-files").addEventListener("change", importFiles);
+document.getElementById("load-golden").addEventListener("click", loadGoldenSites);
 document.getElementById("download-sheet").addEventListener("click", downloadRankSheet);
 document.getElementById("measure-photos").addEventListener("click", measurePhotos);
 document.getElementById("zoom-gallery").addEventListener("wheel", (event) => {
@@ -221,9 +224,10 @@ function siteRow(row) {
     cell(rankSheetValue(row, "clarity")),
     cell(rankSheetValue(row, "stability")),
     cell("--"),
-    cell("--"),
+    numCellText(row.mask_count === null || row.mask_count === undefined ? "—" : String(row.mask_count)),
     cell(rankSheetValue(row, "canopy")),
     cell(rankSheetValue(row, "forest")),
+    cell(rankSheetValue(row, "mask_quality")),
   );
   if (state.rankView === "review") tr.append(cell(rankNote(row)));
   return tr;
@@ -328,6 +332,7 @@ function renderDetail(row) {
     curveNote.textContent = "";
   }
   clearPhotos();
+  clearMasks();
   state.phenology = null;
   if (!row) {
     siteTop.hidden = true;
@@ -385,6 +390,7 @@ function renderDetail(row) {
     ["Blur", row.blur === null || row.blur === undefined ? "—" : String(row.blur)],
     ["Blur compared with the same phase", row.blur_rel === null || row.blur_rel === undefined ? "—" : String(row.blur_rel)],
     ["Mask %", formatPercent(row.mask_fraction)],
+    ["Mask count", row.mask_count === null || row.mask_count === undefined ? "—" : String(row.mask_count)],
     ["Canopy blobs", row.blobs === null || row.blobs === undefined ? "—" : String(row.blobs)],
     ["Distance estimate", row.distance || "not measured"],
     ["Spin-up", spinLabel(row)],
@@ -463,6 +469,17 @@ const REVIEW_GROUPS = [
       ["grass", "Grass"],
     ],
   },
+  {
+    key: "mask_quality",
+    label: "Mask quality",
+    prompt: "Is the mask usable?",
+    layout: "pair",
+    options: [
+      ["good", "Good"],
+      ["fair", "Fair"],
+      ["bad", "Bad"],
+    ],
+  },
 ];
 
 function reviewState(siteId) {
@@ -476,6 +493,7 @@ function reviewState(siteId) {
     stability: saved.stability || null,
     canopy: saved.canopy || null,
     forest: saved.forest || null,
+    mask_quality: saved.mask_quality || null,
   };
 }
 
@@ -1094,7 +1112,7 @@ function downloadRankSheet() {
   const header = [
     "rank", "site", "year", "vegetation", "blur", "mask_pct", "spin_up",
     "distance", "view_angle", "image_clarity", "camera_stability",
-    "surrounding_forest", "mask_stability", "canopy_amount", "forest_type",
+    "surrounding_forest", "mask_count", "canopy_amount", "forest_type", "mask_quality",
   ];
   if (review) header.push("note");
   const lines = [header.join(",")];
@@ -1112,9 +1130,10 @@ function downloadRankSheet() {
       csvCell(rankSheetValue(row, "clarity")),
       csvCell(rankSheetValue(row, "stability")),
       "--",
-      "--",
+      row.mask_count === null || row.mask_count === undefined ? "" : row.mask_count,
       csvCell(rankSheetValue(row, "canopy")),
       csvCell(rankSheetValue(row, "forest")),
+      csvCell(rankSheetValue(row, "mask_quality")),
     ];
     if (review) values.push(csvCell(rankNote(row)));
     lines.push(values.join(","));
@@ -1158,6 +1177,29 @@ function csvNumber(value, digits, scale) {
 function csvCell(value) {
   const text = String(value ?? "");
   return /[",\n]/.test(text) ? `"${text.replaceAll("\"", "\"\"")}"` : text;
+}
+
+async function loadGoldenSites() {
+  const sites = visibleGoldenSites();
+  if (!sites.length) {
+    statusEl.textContent = "Load golden sites on the Golden tab first.";
+    return;
+  }
+  statusEl.textContent = `Loading ${sites.length} golden sites…`;
+  const response = await fetch("/api/catalog/golden", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sites }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    statusEl.textContent = payload.detail || "The golden sites could not be loaded.";
+    return;
+  }
+  const loaded = payload.loaded ? ` Loaded ${payload.loaded} from the saved file.` : "";
+  statusEl.textContent = `Loaded ${payload.sites.length} golden sites.${loaded}`;
+  await load();
+  showSection("ranking");
 }
 
 async function importFiles(event) {
@@ -1299,6 +1341,7 @@ async function loadPhenology(row) {
   state.flagCount = payload.flag_count || 0;
   host.replaceChildren();
   host.className = "site-curves";
+  showMasks(payload.masks || [], payload.mask_count);
   if (!(payload.curves.gcc || []).length && !(payload.curves.ndvi || []).length) {
     const empty = document.createElement("p");
     empty.className = "hint";
@@ -1447,6 +1490,113 @@ function openPoint(point, series, phase) {
   showPhotos(photos, point, series);
 }
 
+function clearMasks() {
+  const box = document.getElementById("mask-box");
+  if (!box) return;
+  box.replaceChildren();
+  const empty = document.createElement("p");
+  empty.className = "hint";
+  empty.textContent = "Masks for this year appear here after Measure photos.";
+  box.append(empty);
+  state.masks = [];
+  state.maskIndex = 0;
+}
+
+function showMasks(masks, count) {
+  const box = document.getElementById("mask-box");
+  if (!box) return;
+  box.replaceChildren();
+  state.masks = masks || [];
+  state.maskIndex = 0;
+  const title = document.createElement("p");
+  title.className = "review-label";
+  title.textContent = count === null || count === undefined
+    ? "Year masks"
+    : `Year masks (${count})`;
+  box.append(title);
+  if (!state.masks.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = count === 0
+      ? "This camera-year has no ROI mask."
+      : "Masks for this year appear here after Measure photos.";
+    box.append(empty);
+    paintMaskOverlay();
+    return;
+  }
+  const gallery = document.createElement("div");
+  gallery.className = "mask-gallery";
+  gallery.setAttribute("role", "list");
+  state.masks.forEach((mask, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mask-card" + (index === 0 ? " selected" : "");
+    button.setAttribute("role", "listitem");
+    const image = document.createElement("img");
+    image.alt = `Mask ${index + 1} from ${mask.start || "unknown"} to ${mask.end || "unknown"}`;
+    if (mask.image) image.src = `/media/${mask.image}`;
+    const note = document.createElement("span");
+    note.textContent = `${mask.start || "—"} to ${mask.end || "—"}`;
+    button.append(image, note);
+    button.addEventListener("click", () => selectMask(index));
+    gallery.append(button);
+  });
+  box.append(gallery);
+  paintMaskOverlay();
+}
+
+function selectMask(index) {
+  state.maskIndex = index;
+  document.querySelectorAll("#mask-box .mask-card").forEach((card, cardIndex) => {
+    card.classList.toggle("selected", cardIndex === index);
+  });
+  paintMaskOverlay();
+}
+
+function paintMaskOverlay() {
+  const mask = state.masks[state.maskIndex];
+  state.zoomPanes.forEach((pane) => {
+    let canvas = pane.stage.querySelector("canvas.mask-overlay");
+    if (!mask || !mask.image || !pane.image.src) {
+      if (canvas) canvas.remove();
+      return;
+    }
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      canvas.className = "mask-overlay";
+      pane.stage.append(canvas);
+    }
+    const draw = () => {
+      const width = pane.image.naturalWidth || pane.image.clientWidth;
+      const height = pane.image.naturalHeight || pane.image.clientHeight;
+      if (!width || !height) return;
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      const ctx = canvas.getContext("2d");
+      const overlay = new Image();
+      overlay.onload = () => {
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(overlay, 0, 0, width, height);
+        const pixels = ctx.getImageData(0, 0, width, height);
+        for (let i = 0; i < pixels.data.length; i += 4) {
+          const inside = pixels.data[i] < 128;
+          pixels.data[i] = 31;
+          pixels.data[i + 1] = 95;
+          pixels.data[i + 2] = 168;
+          pixels.data[i + 3] = inside ? 110 : 0;
+        }
+        ctx.putImageData(pixels, 0, 0);
+        canvas.style.transform = pane.image.style.transform;
+      };
+      overlay.src = `/media/${mask.image}`;
+    };
+    if (pane.image.complete) draw();
+    else pane.image.addEventListener("load", draw, { once: true });
+  });
+}
+
 function clearPhotos() {
   const gallery = document.getElementById("zoom-gallery");
   const caption = document.getElementById("zoom-caption");
@@ -1513,9 +1663,11 @@ function showPhotos(photos, point, series) {
       const fit = Math.min(stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight, 1);
       record.scale = fit || 1;
       paintZoom(record);
+      paintMaskOverlay();
     };
   });
   state.openPhase = photos[0];
+  paintMaskOverlay();
 }
 
 function paneFromEvent(event) {
@@ -1542,7 +1694,10 @@ function setZoom(scale) {
 function paintZoom(pane) {
   const target = pane || state.zoomPanes[state.zoomIndex];
   if (!target) return;
-  target.image.style.transform = `translate(${target.x}px, ${target.y}px) scale(${target.scale})`;
+  const transform = `translate(${target.x}px, ${target.y}px) scale(${target.scale})`;
+  target.image.style.transform = transform;
+  const overlay = target.stage.querySelector("canvas.mask-overlay");
+  if (overlay) overlay.style.transform = transform;
 }
 
 showSection("golden");

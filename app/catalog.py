@@ -18,9 +18,19 @@ import pandas as pd
 
 from app.gvf import cached_series
 from app.paths import GOLDEN_SAVED, MEASUREMENTS, NOAA_ROOT
-from app.phases import attach_scores, curve_path, measure_site
+from app.phases import attach_scores, curve_path, mask_image_path, measure_masks, measure_site
 
-MEASURE_KEYS = ("phases", "blur", "mask_fraction", "blobs", "distance", "photo_error", "image")
+MEASURE_KEYS = (
+    "phases",
+    "blur",
+    "mask_fraction",
+    "blobs",
+    "distance",
+    "photo_error",
+    "image",
+    "mask_count",
+    "masks",
+)
 
 COLUMNS = ("site", "year", "lat", "lon", "ndvi_cv", "water_pct", "urban_pct")
 SCORE_FILES = (
@@ -151,8 +161,8 @@ def _compute_phases():
     return compute_phases
 
 
-def normalize(raw: dict) -> dict:
-    """Turn one imported row into the stored site. water and urban arrive as percent."""
+def normalize(raw: dict, *, fractions: bool = False) -> dict:
+    """Turn one imported row into the stored site. CSV water and urban arrive as percent."""
     site = str(raw.get("site") or raw.get("name") or "").strip()
     if not site:
         raise ValueError("A row is missing the site name.")
@@ -160,8 +170,11 @@ def normalize(raw: dict) -> dict:
     lat = float(raw["lat"])
     lon = float(raw.get("lon", raw.get("long")))
     cv = float(raw.get("ndvi_cv", raw.get("cv_ndvi")))
-    water = float(raw.get("water_pct")) / 100.0
-    urban = float(raw.get("urban_pct")) / 100.0
+    water = float(raw.get("water_pct"))
+    urban = float(raw.get("urban_pct"))
+    if not fractions:
+        water /= 100.0
+        urban /= 100.0
     return {
         "id": f"{site}-{year}",
         "name": site,
@@ -176,15 +189,16 @@ def normalize(raw: dict) -> dict:
     }
 
 
-def merge(incoming: list[dict]) -> dict:
+def merge(incoming: list[dict], *, fractions: bool = False, replace: bool = False) -> dict:
     """Add rows to the saved list. The same site and year replaces the older row."""
-    current = {site["id"]: site for site in load().get("sites") or []}
+    current = {} if replace else {site["id"]: site for site in load().get("sites") or []}
+    previous_rows = {site["id"]: site for site in load().get("sites") or []}
     index = spin_index()
     saved = measurement_index()
     loaded = 0
     for raw in incoming:
-        site = normalize(raw)
-        previous = current.get(site["id"], {})
+        site = normalize(raw, fractions=fractions)
+        previous = previous_rows.get(site["id"], {})
         for key, value in previous.items():
             if key not in site or site[key] is None:
                 site[key] = value
@@ -234,17 +248,29 @@ def _measure_all(rows: list[dict]) -> None:
         for index, site in enumerate(rows, start=1):
             _photo_set(done=index - 1, total=total, message=f"Measuring {site['site']} {site['year']}.")
             saved = measurement_index().get(site["id"])
-            if _measurement_ready(saved):
-                measured = {key: saved.get(key) for key in MEASURE_KEYS}
+            current = stored.get(site["id"], site)
+            working = dict(current)
+            if saved:
+                for key in MEASURE_KEYS:
+                    if key in saved:
+                        working[key] = saved.get(key)
+            if _measurement_ready(working):
+                measured = {key: working.get(key) for key in MEASURE_KEYS}
                 _photo_set(message=f"Loaded {site['site']} {site['year']} from the saved file.")
+            elif _photos_ready(working):
+                try:
+                    measured = {key: working.get(key) for key in MEASURE_KEYS}
+                    measured.update(measure_masks(working, lambda message: _photo_set(message=message)))
+                except Exception as error:  # noqa: BLE001 - one camera must not stop the rest
+                    measured = {key: working.get(key) for key in MEASURE_KEYS}
+                    measured["photo_error"] = working.get("photo_error") or str(error)
             else:
                 try:
                     measured = measure_site(site, lambda message: _photo_set(message=message))
                 except Exception as error:  # noqa: BLE001 - one camera must not stop the rest
                     measured = {"photo_error": str(error)}
-            current = stored.get(site["id"], site)
             current.update(measured)
-            if current.get("phases"):
+            if current.get("phases") or current.get("masks") is not None:
                 _store_measurement(current)
             stored[site["id"]] = current
             _write_sites(list(stored.values()))
@@ -286,19 +312,39 @@ def _store_measurement(site: dict) -> None:
 
 
 def _restore_measurement(site: dict, saved: dict | None) -> bool:
-    if not _measurement_ready(saved):
+    if not saved:
         return False
+    restored = False
     for key in MEASURE_KEYS:
-        site[key] = saved.get(key)
-    return True
+        if key in saved:
+            site[key] = saved.get(key)
+            restored = True
+    return restored and _photos_ready(saved)
 
 
 def _measurement_ready(saved: dict | None) -> bool:
+    return _photos_ready(saved) and _masks_ready(saved)
+
+
+def _photos_ready(saved: dict | None) -> bool:
     if not saved or not saved.get("phases"):
         return False
     if not curve_path_exists(saved):
         return False
     return any(item.get("image") for item in saved["phases"])
+
+
+def _masks_ready(saved: dict | None) -> bool:
+    if not saved or saved.get("mask_count") is None:
+        return False
+    masks = saved.get("masks")
+    if not isinstance(masks, list) or saved.get("mask_count") != len(masks):
+        return False
+    for item in masks:
+        image = item.get("image")
+        if not image or not mask_image_path(image).exists():
+            return False
+    return True
 
 
 def curve_path_exists(saved: dict) -> bool:

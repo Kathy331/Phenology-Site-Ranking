@@ -123,9 +123,10 @@
           <label class="file-label">Import site files
             <input id="import-files" type="file" accept=".csv,text/csv" multiple>
           </label>
+          <button id="load-golden" type="button" class="secondary">Load golden sites</button>
           <button id="measure-photos" type="button" class="primary">Measure photos</button>
         </div>
-        <p class="hint">If an imported site and year already have saved photo measurements, Ranking loads those results.</p>
+        <p class="hint">Load golden sites uses the Golden tab list. If a site and year already have saved photo measurements, Ranking loads those results. Measure photos fetches only the missing photos and masks.</p>
         <div id="photo-loading" class="loading" hidden>
           <p id="photo-phase"></p>
           <div class="progress" aria-hidden="true"><span id="photo-bar"></span></div>
@@ -133,7 +134,6 @@
         </div>
         <p id="photo-status" class="hint"></p>
         <div id="calibration" class="calibration"></div>
-        <p class="hint">Spin-up means the satellite green-up fit landed on day 1 (GVF SOS = 1). NOAA leaves those out of the ranking because the fit did not find a real start. The check uses that camera’s GVF series for the year.</p>
 
         <h2>Ranked sites</h2>
         <div class="sheet-bar">
@@ -159,9 +159,10 @@
                 <th>Image clarity</th>
                 <th>Camera stability</th>
                 <th>Surrounding forest</th>
-                <th>Mask stability</th>
+                <th class="num">Mask count</th>
                 <th>Canopy amount</th>
                 <th>Forest type</th>
+                <th>Mask quality</th>
                 <th id="rank-note-head" hidden>Note</th>
               </tr>
             </thead>
@@ -189,6 +190,9 @@
         <div id="site-head"></div>
         <div id="site-top" class="site-top" hidden>
           <div class="site-visual">
+            <div id="mask-box" class="mask-box">
+              <p class="hint">Masks for this year appear here after Measure photos.</p>
+            </div>
             <div id="zoom" class="zoom">
               <div id="zoom-gallery" class="zoom-gallery">
                 <p class="hint">Click a point on a curve to open the GCC and NDVI photos for that day of the year.</p>
