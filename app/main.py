@@ -96,6 +96,16 @@ def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/favicon.ico")
+def favicon() -> FileResponse:
+    return FileResponse(STATIC / "favicon.ico")
+
+
+@app.get("/apple-touch-icon.png")
+def apple_touch_icon() -> FileResponse:
+    return FileResponse(STATIC / "apple-touch-icon.png")
+
+
 @app.get("/api/health")
 def health() -> dict:
     sites = _saved_sites() if GOLDEN_SAVED.exists() else []
