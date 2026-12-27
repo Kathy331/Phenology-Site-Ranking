@@ -2,17 +2,13 @@ services:
   - type: web
     name: phenology-site-ranking
     runtime: docker
-    plan: starter
+    plan: free
     branch: showcase
     healthCheckPath: /api/health
-    disk:
-      name: ranking-data
-      mountPath: /data
-      sizeGB: 2
     envVars:
       - key: SHOWCASE
         value: "1"
       - key: DATA_DIR
         value: /data
       - key: DATA_ARCHIVE_URL
-        sync: false
+        value: https://github.com/Kathy331/Phenology-Site-Ranking/releases/download/showcase-data/showcase-data.tar.gz

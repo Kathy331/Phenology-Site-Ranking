@@ -60,13 +60,11 @@ The photos and JSON live in `data/`, which git does not store. Pack that folder 
 sh scripts/pack_showcase_data.sh
 ```
 
-That writes `showcase-data.tar.gz` (about 500 MB). Host the archive at a private URL, then deploy this branch with:
+That writes `showcase-data.tar.gz` (about 500 MB). The public archive is:
 
-- `SHOWCASE=1`
-- `DATA_DIR` pointing at a persistent disk of at least 2 GB
-- `DATA_ARCHIVE_URL` set to the archive URL
+https://github.com/Kathy331/Phenology-Site-Ranking/releases/download/showcase-data/showcase-data.tar.gz
 
-The container downloads the archive on first start if `data/golden/saved.json` is missing. Later restarts reuse the disk.
+The Docker build downloads that archive into `/data`. The free Render plan can then serve the saved photos and ranking without a paid disk.
 
 Local check of the same read-only site:
 
@@ -80,7 +78,7 @@ Docker, with the local `data/` folder mounted:
 docker compose up --build
 ```
 
-`render.yaml` is set up for a Render web service on the `showcase` branch, with a 2 GB disk at `/data`. Render persistent disks need a paid instance. After the first deploy, either set `DATA_ARCHIVE_URL` or copy `data/` onto the disk.
+`render.yaml` is set up for a free Render web service on the `showcase` branch. The free plan sleeps after 15 minutes without visitors, then takes about a minute to wake. It has 512 MB of RAM and no persistent disk, which is enough for this read-only showcase because the photos are stored in the image.
 
 ## Photo score
 
