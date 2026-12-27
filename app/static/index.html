@@ -16,6 +16,7 @@
   <header class="band">
     <h1>PhenoCam site ranking</h1>
     <p class="lede">Golden PhenoCam sites for one or more years. Imported sites are ranked best first.</p>
+    <p id="showcase-banner" class="lede" hidden>This public page shows the saved golden sites, photo measurements, and ranking.</p>
   </header>
 
   <div class="crumb">
@@ -49,7 +50,7 @@
           <p>A golden site passed both screens, is in the USA, and has no other passing site within 4 km.</p>
         </div>
 
-        <div class="controls">
+        <div class="controls showcase-hide">
           <fieldset class="years">
             <legend>Years</legend>
             <label><input type="checkbox" name="golden-year" value="2023"> 2023</label>
@@ -77,9 +78,9 @@
             <p class="section-label">Layers //</p>
             <div class="controls" role="group" aria-label="Map layers">
               <button type="button" class="layer primary" data-layer="normal">Normal</button>
-              <button type="button" class="layer secondary" data-layer="water">Water</button>
-              <button type="button" class="layer secondary" data-layer="urban">Urban</button>
-              <button type="button" class="layer secondary" data-layer="ndvi">NDVI CV</button>
+              <button type="button" class="layer secondary showcase-hide" data-layer="water">Water</button>
+              <button type="button" class="layer secondary showcase-hide" data-layer="urban">Urban</button>
+              <button type="button" class="layer secondary showcase-hide" data-layer="ndvi">NDVI CV</button>
               <button type="button" class="layer secondary" data-layer="divergence">Divergence</button>
             </div>
             <p id="layer-note" class="hint"></p>
@@ -114,14 +115,15 @@
       </section>
 
       <section id="panel-ranking" hidden>
-        <div class="controls">
+        <div class="controls showcase-hide">
           <label class="file-label">Import site files
             <input id="import-files" type="file" accept=".csv,text/csv" multiple>
           </label>
           <button id="load-golden" type="button" class="secondary">Load golden sites</button>
           <button id="measure-photos" type="button" class="primary">Measure photos</button>
         </div>
-        <p class="hint">Load golden sites uses the Golden tab list. If a site and year already have saved photo measurements, Ranking loads those results. Measure photos fetches only the missing photos and masks.</p>
+        <p class="hint showcase-hide">Load golden sites uses the Golden tab list. If a site and year already have saved photo measurements, Ranking loads those results. Measure photos fetches only the missing photos and masks.</p>
+        <p class="hint showcase-only">These ranked sites use the saved photo measurements.</p>
         <div id="photo-loading" class="loading" hidden>
           <p id="photo-phase"></p>
           <div class="progress" aria-hidden="true"><span id="photo-bar"></span></div>
@@ -193,7 +195,7 @@
         <h2>Trait weights</h2>
         <p class="hint">These sliders do not change the ranking.</p>
         <div id="sliders"></div>
-        <button id="reset-weights" type="button" class="secondary">Reset weights</button>
+        <button id="reset-weights" type="button" class="secondary showcase-hide">Reset weights</button>
       </section>
 
       <!--
@@ -252,7 +254,7 @@
 
       <section id="panel-about" hidden>
         <h2>What this page is</h2>
-        <p>The working list is the site file. Download it from Golden, or import your own file with the same columns. Until a file is imported, Ranking and Site stay empty.</p>
+        <p id="about-working">The working list is the site file. Download it from Golden, or import your own file with the same columns. Until a file is imported, Ranking and Site stay empty.</p>
         <p>The checks are the NOAA uniformity screens: a summer satellite box, then NDVI versus GCC. The page does not train a vision model.</p>
       </section>
     </main>

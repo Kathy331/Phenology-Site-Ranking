@@ -1,0 +1,11 @@
+services:
+  showcase:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SHOWCASE: "1"
+      DATA_DIR: /data
+      PORT: "8000"
+    volumes:
+      - ./data:/data:ro

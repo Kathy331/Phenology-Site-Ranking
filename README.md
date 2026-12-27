@@ -50,6 +50,38 @@ After Measure photos, Ranking checks NDVI spin-up and GCC spin-up from the saved
 
 Click a camera on the Golden map to open the layer toolkit. Hover a layer for the explanation. Water and urban are ESA WorldCover. NDVI CV draws summer Sentinel-2 greenness. Divergence is the NDVI-versus-GCC number, not a map color.
 
+## Showcase site
+
+The `showcase` branch is the public read-only copy. It serves the saved golden years, ranking, photos, and curves. Run, import, Measure photos, and review edits stay on the local site.
+
+The photos and JSON live in `data/`, which git does not store. Pack that folder once:
+
+```bash
+sh scripts/pack_showcase_data.sh
+```
+
+That writes `showcase-data.tar.gz` (about 500 MB). Host the archive at a private URL, then deploy this branch with:
+
+- `SHOWCASE=1`
+- `DATA_DIR` pointing at a persistent disk of at least 2 GB
+- `DATA_ARCHIVE_URL` set to the archive URL
+
+The container downloads the archive on first start if `data/golden/saved.json` is missing. Later restarts reuse the disk.
+
+Local check of the same read-only site:
+
+```bash
+SHOWCASE=1 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Docker, with the local `data/` folder mounted:
+
+```bash
+docker compose up --build
+```
+
+`render.yaml` is set up for a Render web service on the `showcase` branch, with a 2 GB disk at `/data`. Render persistent disks need a paid instance. After the first deploy, either set `DATA_ARCHIVE_URL` or copy `data/` onto the disk.
+
 ## Photo score
 
 `import_seed` and `features` still measure blur, sky fraction, mask area, and mask changes on the notes cameras. Ranking does not use that score. It uses the imported site file, ordered by NDVI CV.

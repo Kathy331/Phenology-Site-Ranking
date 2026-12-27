@@ -82,6 +82,10 @@ button, input, textarea, a { font: inherit; color: inherit; }
   max-width: 72ch;
   margin: 8px 0 0;
 }
+body.showcase .showcase-hide { display: none !important; }
+body.showcase .showcase-only { display: block; }
+.showcase-only { display: none; }
+body.showcase .review-hint { display: block; }
 .section-label {
   margin: 0 0 8px;
   font-size: 13px;

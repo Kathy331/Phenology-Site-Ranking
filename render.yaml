@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: phenology-site-ranking
+    runtime: docker
+    plan: starter
+    branch: showcase
+    healthCheckPath: /api/health
+    disk:
+      name: ranking-data
+      mountPath: /data
+      sizeGB: 2
+    envVars:
+      - key: SHOWCASE
+        value: "1"
+      - key: DATA_DIR
+        value: /data
+      - key: DATA_ARCHIVE_URL
+        sync: false

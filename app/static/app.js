@@ -29,6 +29,7 @@ const state = {
   flagCount: 0,
   masks: [],
   maskIndex: 0,
+  showcase: false,
 };
 
 const rankList = document.getElementById("rank-list");
@@ -142,11 +143,26 @@ async function load() {
   state.weights = payload.weights;
   state.defaultWeights = payload.defaults ? structuredClone(payload.defaults) : null;
   state.tags = payload.tags || [];
+  state.showcase = Boolean(payload.showcase);
+  applyShowcase();
   if (!state.sites.some((site) => site.id === state.selected)) {
     state.selected = state.sites[0] ? state.sites[0].id : null;
   }
   renderSliders();
   render();
+}
+
+function applyShowcase() {
+  document.body.classList.toggle("showcase", state.showcase);
+  const banner = document.getElementById("showcase-banner");
+  if (banner) banner.hidden = !state.showcase;
+  document.querySelectorAll(".showcase-only").forEach((node) => {
+    node.hidden = !state.showcase;
+  });
+  const about = document.getElementById("about-working");
+  if (about && state.showcase) {
+    about.textContent = "This page shows the saved golden-site list and ranking. Download the Golden table if you want the CSV.";
+  }
 }
 
 function rankedRows() {
@@ -469,7 +485,9 @@ function noteEditor(row) {
   title.textContent = "Review";
   const hint = document.createElement("p");
   hint.className = "hint review-hint";
-  hint.textContent = "Click one choice in each group. Click the same choice again to clear it.";
+  hint.textContent = state.showcase
+    ? "These review choices are the saved notes for this camera-year."
+    : "Click one choice in each group. Click the same choice again to clear it.";
   wrap.append(title, hint);
   const current = reviewState(row.id);
   for (const group of REVIEW_GROUPS) {
@@ -495,7 +513,9 @@ function noteEditor(row) {
       button.dataset.value = value;
       button.setAttribute("aria-pressed", current[group.key] === value ? "true" : "false");
       button.textContent = text;
+      button.disabled = state.showcase;
       button.addEventListener("click", () => {
+        if (state.showcase) return;
         const next = reviewState(row.id);
         next[group.key] = next[group.key] === value ? null : value;
         state.annotations[row.id] = next;
@@ -515,24 +535,29 @@ function noteEditor(row) {
   const area = document.createElement("textarea");
   area.id = "review-note";
   area.value = current.note;
+  area.readOnly = state.showcase;
   markNoteField(area, current.note, current.note);
   area.addEventListener("input", () => {
+    if (state.showcase) return;
     state.drafts[row.id] = area.value;
     markNoteField(area, (state.annotations[row.id] || {}).note || "", area.value);
   });
-  const save = document.createElement("button");
-  save.type = "button";
-  save.className = "save-note primary";
-  save.textContent = "Save note";
-  save.addEventListener("click", () => {
-    const next = reviewState(row.id);
-    next.note = area.value;
-    state.annotations[row.id] = next;
-    delete state.drafts[row.id];
-    markNoteField(area, next.note, next.note);
-    saveAnnotation(row.id);
-  });
-  wrap.append(noteLabel, area, save);
+  wrap.append(noteLabel, area);
+  if (!state.showcase) {
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "save-note primary";
+    save.textContent = "Save note";
+    save.addEventListener("click", () => {
+      const next = reviewState(row.id);
+      next.note = area.value;
+      state.annotations[row.id] = next;
+      delete state.drafts[row.id];
+      markNoteField(area, next.note, next.note);
+      saveAnnotation(row.id);
+    });
+    wrap.append(save);
+  }
   return wrap;
 }
 
@@ -578,7 +603,7 @@ function renderSliders() {
     input.max = "20";
     input.step = "1";
     input.value = String(spec.max_points);
-    input.disabled = spec.kind === "flag";
+    input.disabled = spec.kind === "flag" || state.showcase;
     input.addEventListener("input", () => {
       spec.max_points = Number(input.value);
       value.textContent = spec.kind === "bonus" ? `+${spec.max_points}` : String(spec.max_points);

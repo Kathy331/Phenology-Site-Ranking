@@ -1,0 +1,10 @@
+.venv
+.git
+.gitignore
+data
+__pycache__
+*.pyc
+.DS_Store
+showcase-data.tar.gz
+PhenoCam Site Quality Ranking.md
+README.md

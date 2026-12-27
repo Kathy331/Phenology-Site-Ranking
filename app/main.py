@@ -14,8 +14,9 @@ from app.catalog import merge as merge_catalog
 from app.catalog import photo_status, sites as catalog_sites, start_photos
 from app.golden import YEARS, result_path, start as start_golden, status as golden_status
 from app.layers import tiles as layer_tiles
-from app.paths import ANNOTATIONS, FLAGS, IMAGES, WEIGHTS
+from app.paths import ANNOTATIONS, FLAGS, GOLDEN_SAVED, IMAGES, SHOWCASE, WEIGHTS
 from app.phases import curve_path
+from app.prepare_data import data_ready
 from app.scoring import DEFAULT_WEIGHTS, TAGS
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -85,9 +86,25 @@ def _write(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n")
 
 
+def _require_local() -> None:
+    if SHOWCASE:
+        raise HTTPException(status_code=403, detail="This showcase site is read-only.")
+
+
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/health")
+def health() -> dict:
+    sites = _saved_sites() if GOLDEN_SAVED.exists() else []
+    return {
+        "ok": True,
+        "showcase": SHOWCASE,
+        "data_ready": data_ready(),
+        "sites": len(sites),
+    }
 
 
 def _saved_sites() -> list[dict]:
@@ -105,6 +122,7 @@ def state() -> dict:
         "weights": weights,
         "defaults": DEFAULT_WEIGHTS,
         "tags": list(TAGS),
+        "showcase": SHOWCASE,
     }
 
 
@@ -115,6 +133,7 @@ def golden_state() -> dict:
 
 @app.post("/api/golden/run")
 def golden_run(body: YearsBody) -> dict:
+    _require_local()
     try:
         return start_golden(body.years)
     except RuntimeError as error:
@@ -133,6 +152,11 @@ def golden_results(year: int) -> dict:
 
 @app.get("/api/golden/layers")
 def golden_layers(lat: float, lon: float, year: int) -> dict:
+    if SHOWCASE:
+        raise HTTPException(
+            status_code=503,
+            detail="Satellite layers are not drawn on the showcase site. The map still shows the camera locations.",
+        )
     try:
         return layer_tiles(lat, lon, year)
     except Exception as error:  # noqa: BLE001 - the toolkit shows this sentence
@@ -145,6 +169,7 @@ def golden_layers(lat: float, lon: float, year: int) -> dict:
 
 @app.post("/api/catalog")
 def catalog_import(body: ImportBody) -> dict:
+    _require_local()
     try:
         return merge_catalog(body.sites)
     except (TypeError, ValueError, KeyError) as error:
@@ -153,6 +178,7 @@ def catalog_import(body: ImportBody) -> dict:
 
 @app.post("/api/catalog/golden")
 def catalog_golden(body: ImportBody) -> dict:
+    _require_local()
     try:
         return merge_catalog(body.sites, fractions=True)
     except (TypeError, ValueError, KeyError) as error:
@@ -161,6 +187,7 @@ def catalog_golden(body: ImportBody) -> dict:
 
 @app.post("/api/photos/measure")
 def photos_measure() -> dict:
+    _require_local()
     try:
         return start_photos()
     except RuntimeError as error:
@@ -206,6 +233,7 @@ def list_flags() -> dict:
 
 @app.post("/api/flags")
 def save_flag(body: FlagBody) -> dict:
+    _require_local()
     known = {site["id"] for site in _saved_sites()}
     if body.site_id not in known:
         raise HTTPException(status_code=404, detail="Unknown camera-year")
@@ -249,6 +277,7 @@ def _flags() -> list[dict]:
 
 @app.post("/api/annotations/{site_id}")
 def save_annotation(site_id: str, body: AnnotationBody) -> dict:
+    _require_local()
     known = {site["id"] for site in _saved_sites()}
     if site_id not in known:
         raise HTTPException(status_code=404, detail="Unknown camera-year")
@@ -285,6 +314,7 @@ def _choice(value: str | None, allowed: set[str], label: str) -> str | None:
 
 @app.post("/api/weights")
 def save_weights(body: WeightsBody) -> dict:
+    _require_local()
     current = _read(WEIGHTS)
     unknown = [key for key in body.traits if key not in current["traits"]]
     if unknown:
